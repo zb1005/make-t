@@ -14,6 +14,8 @@ from config import (
 )
 from database import get_avg_amount_20d, get_conn, get_latest_shares_map
 
+INDEX_SYMBOLS = ["sh000300", "sz399006", "sh000688"]
+
 
 def _trading_progress_ratio(now: datetime) -> tuple[float, bool, bool]:
     """
@@ -111,13 +113,17 @@ def build_intraday_analysis(snapshot: dict) -> dict:
     }
 
 
-def build_history_payload(range_key: str = "2y", focus_code: str = "ALL") -> dict:
+def build_history_payload(
+    range_key: str = "2y",
+    focus_code: str = "ALL",
+    fallback_rows: list[dict] | None = None,
+) -> dict:
     """
     从 SQLite 构建近两年走势数据：
     - 国家队综合控盘水位(%) 与 合计份额(亿份)
     - 每日估算净申赎金额(亿元) 与 滚动 20 日 Z-Score
     - 自动识别并标注的大流入托举点 / 异常减持点
-    - 沪深300 / 创业板指 / 科创50 同步收盘价序列
+    - 沪深300 / 创业板指 / 科创50 同步收盘价序列（支持内存兜底合并）
     """
     days_map = {"6m": 185, "1y": 370, "2y": 740, "all": 3650}
     lookback = days_map.get(range_key, 740)
@@ -136,21 +142,27 @@ def build_history_payload(range_key: str = "2y", focus_code: str = "ALL") -> dic
             f"""
             SELECT trade_date, symbol, close_price, pct_chg
             FROM index_daily
-            WHERE trade_date >= date('now', '-{lookback + 15} days')
+            WHERE trade_date >= date('now', '-{lookback + 30} days')
             ORDER BY trade_date ASC
             """,
             conn,
         )
 
     if etf_df.empty or etf_df["shares_yi"].dropna().empty:
-        return {"dates": [], "water_level": [], "total_shares_yi": [], "net_flow_yi": [], "indices": {}, "signals": [], "empty": True}
+        return {
+            "dates": [], "water_level": [], "total_shares_yi": [], "net_flow_yi": [],
+            "indices": {}, "index_counts": {}, "signals": [], "empty": True,
+        }
 
     share_piv = etf_df.pivot(index="trade_date", columns="code", values="shares_yi").sort_index().ffill().dropna(how="all")
     price_piv = etf_df.pivot(index="trade_date", columns="code", values="close_price").sort_index().ffill()
 
-    dates = share_piv.index.tolist()
+    dates = [str(d)[:10] for d in share_piv.index.tolist()]
+    share_piv.index = dates
+    price_piv.index = [str(d)[:10] for d in price_piv.index.tolist()]
+
     delta_shares = share_piv.diff().fillna(0.0)
-    daily_flow_df = delta_shares * price_piv.reindex(share_piv.index).ffill().fillna(0.0)
+    daily_flow_df = delta_shares * price_piv.reindex(dates).ffill().fillna(0.0)
 
     if focus_code != "ALL" and focus_code in share_piv.columns:
         total_shares = share_piv[focus_code].fillna(0.0)
@@ -192,15 +204,36 @@ def build_history_payload(range_key: str = "2y", focus_code: str = "ALL") -> dic
                 "breadth": b,
             })
 
-    idx_series = {}
+    # 若 SQLite 中有缺失指数且传入了内存兜底行，自动合并
+    if fallback_rows:
+        present_syms = set(idx_df["symbol"].astype(str).unique()) if not idx_df.empty else set()
+        missing_syms = [s for s in INDEX_SYMBOLS if s not in present_syms]
+        if missing_syms:
+            extra_df = pd.DataFrame([r for r in fallback_rows if r.get("symbol") in missing_syms])
+            if not extra_df.empty:
+                idx_df = pd.concat([idx_df, extra_df], ignore_index=True)
+
+    idx_series: dict[str, list[float | None]] = {}
+    idx_counts: dict[str, int] = {}
     if not idx_df.empty:
-        idx_piv = idx_df.pivot(index="trade_date", columns="symbol", values="close_price").sort_index()
-        # 先按并集日期前向填充，再精确切片回 ETF 交易日序列，避免非对齐日产生断点或首部空值
-        union_dates = sorted(set(idx_piv.index.tolist()) | set(dates))
-        idx_aligned = idx_piv.reindex(union_dates).ffill().reindex(dates).bfill()
-        for sym in ["sh000300", "sz399006", "sh000688"]:
-            if sym in idx_aligned.columns and idx_aligned[sym].notna().any():
-                idx_series[sym] = [round(float(x), 2) if pd.notna(x) else None for x in idx_aligned[sym]]
+        idx_df = idx_df.copy()
+        idx_df["trade_date"] = idx_df["trade_date"].astype(str).str.slice(0, 10)
+        idx_df["close_price"] = pd.to_numeric(idx_df["close_price"], errors="coerce")
+        idx_df = idx_df[idx_df["close_price"].notna() & (idx_df["close_price"] > 0)]
+        if not idx_df.empty:
+            idx_piv = idx_df.pivot_table(
+                index="trade_date",
+                columns="symbol",
+                values="close_price",
+                aggfunc="last",
+            ).sort_index()
+            union_dates = sorted(set(idx_piv.index.tolist()) | set(dates))
+            idx_aligned = idx_piv.reindex(union_dates).ffill().reindex(dates).bfill()
+            for sym in INDEX_SYMBOLS:
+                if sym in idx_aligned.columns and idx_aligned[sym].notna().any():
+                    vals = [round(float(x), 2) if pd.notna(x) else None for x in idx_aligned[sym]]
+                    idx_series[sym] = vals
+                    idx_counts[sym] = sum(1 for v in vals if v is not None)
 
     return {
         "empty": False,
@@ -210,5 +243,6 @@ def build_history_payload(range_key: str = "2y", focus_code: str = "ALL") -> dic
         "total_shares_yi": [round(float(x), 2) for x in total_shares],
         "net_flow_yi": [round(float(x), 2) for x in net_flow],
         "indices": idx_series,
+        "index_counts": idx_counts,
         "signals": signals[-20:],
     }

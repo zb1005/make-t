@@ -17,9 +17,10 @@ from config import BASE_DIR, INDEX_POOL, TZ_NAME
 from database import get_conn, init_db
 from fetcher import (
     fetch_intraday_snapshot,
+    get_memory_index_rows,
     run_daily_after_hours_sync,
     run_historical_backfill,
-    sync_indices_daily,
+    sync_indices_daily_verbose,
 )
 from radar import build_radar_snapshot
 
@@ -29,6 +30,15 @@ logger = logging.getLogger("main")
 scheduler = BackgroundScheduler(timezone=ZoneInfo(TZ_NAME))
 _intraday_cache = {"ts": 0.0, "data": None}
 _sync_lock = {"running": False, "last_result": None, "task_type": None}
+_idx_repair_mutex = threading.Lock()
+_idx_repair_state = {
+    "last_attempt_ts": 0.0,
+    "last_written": 0,
+    "last_fetched": 0,
+    "sources": {},
+    "errors": {},
+    "db_error": "",
+}
 
 
 def _scheduled_daily_job():
@@ -47,18 +57,39 @@ def _scheduled_daily_job():
         _sync_lock["running"] = False
 
 
+def _run_index_repair(days: int = 1100, force: bool = False) -> dict:
+    """线程安全地补齐三大指数历史日线（带 20 秒防抖），确保刷新页面即可自愈。"""
+    with _idx_repair_mutex:
+        now_ts = time.time()
+        if not force and (now_ts - _idx_repair_state["last_attempt_ts"] < 20.0):
+            return dict(_idx_repair_state)
+        _idx_repair_state["last_attempt_ts"] = now_ts
+        now = datetime.now(ZoneInfo(TZ_NAME))
+        start_str = (now - timedelta(days=days)).strftime("%Y%m%d")
+        end_str = now.strftime("%Y%m%d")
+        res = sync_indices_daily_verbose(start_str, end_str)
+        _idx_repair_state.update({
+            "last_written": res["written"],
+            "last_fetched": res["fetched_rows"],
+            "sources": res["sources"],
+            "errors": res["errors"],
+            "db_error": res["db_error"],
+        })
+        return res
+
+
 def _auto_repair_missing_indices():
-    """启动自检：若三大指数历史数据缺失，自动在后台 2 秒内补齐近 2 年指数日线。"""
+    """启动自检：若三大指数历史数据缺失，自动在后台补齐近 3 年指数日线。"""
     try:
         with get_conn() as conn:
             sym_cnt = conn.execute("SELECT COUNT(DISTINCT symbol) FROM index_daily").fetchone()[0]
             row_cnt = conn.execute("SELECT COUNT(*) FROM index_daily").fetchone()[0]
         if sym_cnt < len(INDEX_POOL) or row_cnt < 300:
-            now = datetime.now(ZoneInfo(TZ_NAME))
-            start_str = (now - timedelta(days=800)).strftime("%Y%m%d")
-            end_str = now.strftime("%Y%m%d")
-            written = sync_indices_daily(start_str, end_str)
-            logger.info("启动自检：自动补齐三大指数近2年历史数据完成，共写入 %d 条。", written)
+            res = _run_index_repair(days=1100, force=True)
+            logger.info(
+                "启动自检：三大指数补齐结果 written=%d fetched=%d sources=%s errors=%s db_error=%s",
+                res["written"], res["fetched_rows"], res["sources"], res["errors"], res["db_error"],
+            )
     except Exception as exc:
         logger.warning("启动自检补齐三大指数失败: %s", exc)
 
@@ -146,18 +177,41 @@ def api_history(
     range_key: str = Query("2y", pattern="^(6m|1y|2y|all)$"),
     code: str = Query("ALL"),
 ):
-    """历史走势接口：返回控盘水位、份额、净申赎、3大指数与自动标注的大流入托举点。"""
-    return build_history_payload(range_key=range_key, focus_code=code)
+    """历史走势接口：若检测到三大指数历史缺失，当场自动触发新浪/腾讯/东财多源补齐并附带诊断信息。"""
+    payload = build_history_payload(
+        range_key=range_key,
+        focus_code=code,
+        fallback_rows=get_memory_index_rows(),
+    )
+    if not payload.get("empty") and len(payload.get("indices", {})) < len(INDEX_POOL):
+        _run_index_repair(days=1100, force=False)
+        payload = build_history_payload(
+            range_key=range_key,
+            focus_code=code,
+            fallback_rows=get_memory_index_rows(),
+        )
+    payload["index_debug"] = {
+        "counts": payload.get("index_counts", {}),
+        "sources": _idx_repair_state["sources"],
+        "errors": _idx_repair_state["errors"],
+        "db_error": _idx_repair_state["db_error"],
+    }
+    return payload
 
 
 @app.post("/api/sync/indices")
-def api_sync_indices(days: int = 800):
-    """快速单独补齐三大指数近 N 天日线（约 1-2 秒，无需重跑 ETF 份额回填）。"""
-    now = datetime.now(ZoneInfo(TZ_NAME))
-    start_str = (now - timedelta(days=days)).strftime("%Y%m%d")
-    end_str = now.strftime("%Y%m%d")
-    written = sync_indices_daily(start_str, end_str)
-    return {"status": "ok", "index_rows": written, "range": f"{start_str}~{end_str}"}
+def api_sync_indices(days: int = 1100):
+    """快速单独补齐三大指数近 N 天日线（约 1 秒，返回详细数据源与错误诊断）。"""
+    res = _run_index_repair(days=days, force=True)
+    return {
+        "status": "ok" if res.get("fetched_rows", 0) > 0 else "error",
+        "index_rows": res.get("written", 0),
+        "fetched_rows": res.get("fetched_rows", 0),
+        "sources": res.get("sources", {}),
+        "errors": res.get("errors", {}),
+        "db_error": res.get("db_error", ""),
+        "range": res.get("range", ""),
+    }
 
 
 @app.post("/api/sync/daily")

@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 from datetime import datetime, timedelta
@@ -15,7 +16,17 @@ logger = logging.getLogger("fetcher")
 QUOTE_SCHEME = "https"
 QUOTE_HOST = "qt.gtimg.cn"
 KLINE_HOST = "web.ifzq.gtimg.cn"
+TX_IFZQ_HOST = "ifzq.gtimg.cn"
+SINA_CN_HOST = "quotes.sina.cn"
+EM_KLINE_HOST = "push2his.eastmoney.com"
 REFERER_HOST = "gu.qq.com"
+
+# 内存兜底缓存：即便 SQLite 写入异常，也能保证主图实时绘制三大指数曲线
+_INDEX_MEMORY_FALLBACK: list[dict] = []
+
+
+def get_memory_index_rows() -> list[dict]:
+    return list(_INDEX_MEMORY_FALLBACK)
 
 
 def _safe_float(val, default=0.0):
@@ -207,27 +218,26 @@ def _fmt_iso_date(yyyymmdd: str) -> str:
     return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
 
 
-def _fetch_index_from_tencent(symbol: str, start_iso: str, end_iso: str) -> list[dict]:
-    """直连腾讯日K接口拉取指数历史收盘价（绕开东方财富限流与AKShare接口变动）。"""
-    url = f"{QUOTE_SCHEME}://{KLINE_HOST}/appstock/app/fqkline/get"
-    referer = f"{QUOTE_SCHEME}://{REFERER_HOST}/"
-    # 单次拉取最多 1000 根日K，覆盖近 4 年交易日
-    params = {"param": f"{symbol},day,{start_iso},{end_iso},1000"}
-    with httpx.Client(timeout=10.0) as client:
-        resp = client.get(url, params=params, headers={"Referer": referer})
+def _fetch_index_from_sina(symbol: str, start_iso: str, end_iso: str) -> list[dict]:
+    """主力源：直连新浪日K接口 (scale=240, 1023根)，本机实测高速稳定、无限流。"""
+    url = f"{QUOTE_SCHEME}://{SINA_CN_HOST}/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
+    params = {"symbol": symbol, "scale": "240", "ma": "no", "datalen": "1023"}
+    headers = {"Referer": f"{QUOTE_SCHEME}://finance.sina.com.cn/", "User-Agent": "Mozilla/5.0"}
+    with httpx.Client(timeout=8.0) as client:
+        resp = client.get(url, params=params, headers=headers)
         resp.raise_for_status()
-        payload = resp.json()
-
-    sym_obj = (payload.get("data") or {}).get(symbol) or {}
-    bars = sym_obj.get("day") or sym_obj.get("qfqday") or []
+        text = resp.text.strip()
+    if not text or text == "null":
+        return []
+    raw = json.loads(text)
+    if not isinstance(raw, list) or not raw:
+        return []
     rows = []
     prev_close = None
-    for bar in bars:
-        if not isinstance(bar, (list, tuple)) or len(bar) < 3:
-            continue
-        d_str = str(bar[0])[:10]
-        close_px = _safe_float(bar[2])
-        if close_px <= 0:
+    for item in raw:
+        d_str = str(item.get("day", "")).strip()[:10]
+        close_px = _safe_float(item.get("close"))
+        if len(d_str) != 10 or close_px <= 0:
             continue
         pct = round(((close_px - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
         prev_close = close_px
@@ -238,6 +248,92 @@ def _fetch_index_from_tencent(symbol: str, start_iso: str, end_iso: str) -> list
                 "close_price": close_px,
                 "pct_chg": pct,
             })
+    return rows
+
+
+def _fetch_index_from_tencent(symbol: str, start_iso: str, end_iso: str) -> list[dict]:
+    """备用源：直连腾讯日K接口（修正单次 bar 数上限为 640，兼容双域名）。"""
+    referer = f"{QUOTE_SCHEME}://{REFERER_HOST}/"
+    headers = {"Referer": referer, "User-Agent": "Mozilla/5.0"}
+    candidates = [
+        f"{symbol},day,{start_iso},{end_iso},640",
+        f"{symbol},day,,,640",
+    ]
+    for host in (KLINE_HOST, TX_IFZQ_HOST):
+        url = f"{QUOTE_SCHEME}://{host}/appstock/app/fqkline/get"
+        for param_str in candidates:
+            try:
+                with httpx.Client(timeout=8.0) as client:
+                    resp = client.get(url, params={"param": param_str}, headers=headers)
+                    resp.raise_for_status()
+                    payload = resp.json()
+                sym_obj = (payload.get("data") or {}).get(symbol) or {}
+                bars = sym_obj.get("day") or sym_obj.get("qfqday") or []
+                if not bars:
+                    continue
+                rows = []
+                prev_close = None
+                for bar in bars:
+                    if not isinstance(bar, (list, tuple)) or len(bar) < 3:
+                        continue
+                    d_str = str(bar[0])[:10]
+                    close_px = _safe_float(bar[2])
+                    if close_px <= 0:
+                        continue
+                    pct = round(((close_px - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
+                    prev_close = close_px
+                    if start_iso <= d_str <= end_iso:
+                        rows.append({
+                            "trade_date": d_str,
+                            "symbol": symbol,
+                            "close_price": close_px,
+                            "pct_chg": pct,
+                        })
+                if rows:
+                    return rows
+            except Exception:
+                continue
+    return []
+
+
+def _fetch_index_from_em_http(symbol: str, start_yyyymmdd: str, end_yyyymmdd: str) -> list[dict]:
+    """备用源：直连东方财富 push2his 日K接口。"""
+    market_num = "1" if symbol.startswith("sh") else "0"
+    secid = f"{market_num}.{symbol[2:]}"
+    url = f"{QUOTE_SCHEME}://{EM_KLINE_HOST}/api/qt/stock/kline/get"
+    params = {
+        "secid": secid,
+        "fields1": "f1,f2,f3,f4,f5,f6",
+        "fields2": "f51,f52,f53,f54,f55,f56,f57,f58",
+        "klt": "101",
+        "fqt": "0",
+        "beg": start_yyyymmdd,
+        "end": end_yyyymmdd,
+    }
+    headers = {"Referer": f"{QUOTE_SCHEME}://quote.eastmoney.com/", "User-Agent": "Mozilla/5.0"}
+    with httpx.Client(timeout=8.0) as client:
+        resp = client.get(url, params=params, headers=headers)
+        resp.raise_for_status()
+        payload = resp.json()
+    klines = ((payload.get("data") or {}).get("klines")) or []
+    rows = []
+    prev_close = None
+    for line in klines:
+        parts = str(line).split(",")
+        if len(parts) < 3:
+            continue
+        d_str = parts[0][:10]
+        close_px = _safe_float(parts[2])
+        if len(d_str) != 10 or close_px <= 0:
+            continue
+        pct = round(((close_px - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
+        prev_close = close_px
+        rows.append({
+            "trade_date": d_str,
+            "symbol": symbol,
+            "close_price": close_px,
+            "pct_chg": pct,
+        })
     return rows
 
 
@@ -275,71 +371,77 @@ def _extract_index_df(df: pd.DataFrame, symbol: str, start_iso: str, end_iso: st
     return rows
 
 
-def sync_indices_daily(start_yyyymmdd: str, end_yyyymmdd: str) -> int:
+def sync_indices_daily_verbose(start_yyyymmdd: str, end_yyyymmdd: str) -> dict:
     """
-    拉取沪深300、创业板指、科创50日线行情（4层多源容错）：
-    1. 腾讯直连日K接口 (主力，极速稳定、不限流)
-    2. AKShare 腾讯指数日线 (stock_zh_index_daily_tx)
-    3. AKShare 新浪指数日线 (stock_zh_index_daily)
-    4. AKShare 东方财富指数日线 (index_zh_a_hist / stock_zh_index_daily_em)
+    拉取沪深300、创业板指、科创50日线行情（多源容错 + 诊断输出 + 内存兜底）：
+    1. 新浪直连日K (quotes.sina.cn scale=240, 主力)
+    2. 腾讯直连日K (web.ifzq / ifzq, 640根)
+    3. 东方财富直连日K (push2his.eastmoney.com)
+    4. AKShare 新浪/腾讯/东财指数日线接口
     """
+    global _INDEX_MEMORY_FALLBACK
     start_iso = _fmt_iso_date(start_yyyymmdd)
     end_iso = _fmt_iso_date(end_yyyymmdd)
-    all_rows = []
+    all_rows: list[dict] = []
+    sources: dict[str, str] = {}
+    errors: dict[str, str] = {}
 
     for idx in INDEX_POOL:
         sym = idx["symbol"]
-        ak_code = idx["ak_code"]
-        rows = []
+        ak_code = idx.get("ak_code") or sym[2:]
+        rows: list[dict] = []
+        sym_errs: list[str] = []
 
-        # 源1：腾讯直连日K
-        try:
-            rows = _fetch_index_from_tencent(sym, start_iso, end_iso)
-            if rows:
-                logger.info("指数 %s 通过腾讯直连拉取成功：%d 条", sym, len(rows))
-        except Exception as exc:
-            logger.warning("指数 %s 腾讯直连失败，尝试备用源: %s", sym, exc)
+        pipeline = [
+            ("新浪直连日K", lambda s=sym: _fetch_index_from_sina(s, start_iso, end_iso)),
+            ("腾讯直连日K", lambda s=sym: _fetch_index_from_tencent(s, start_iso, end_iso)),
+            ("东财直连日K", lambda s=sym: _fetch_index_from_em_http(s, start_yyyymmdd, end_yyyymmdd)),
+            ("AK新浪指数", lambda s=sym: _extract_index_df(ak.stock_zh_index_daily(symbol=s), s, start_iso, end_iso) if hasattr(ak, "stock_zh_index_daily") else []),
+            ("AK腾讯指数", lambda s=sym: _extract_index_df(ak.stock_zh_index_daily_tx(symbol=s), s, start_iso, end_iso) if hasattr(ak, "stock_zh_index_daily_tx") else []),
+            ("AK东财指数", lambda s=sym, a=ak_code: _extract_index_df(ak.index_zh_a_hist(symbol=a, period="daily", start_date=start_yyyymmdd, end_date=end_yyyymmdd), s, start_iso, end_iso) if hasattr(ak, "index_zh_a_hist") else []),
+        ]
 
-        # 源2：AKShare 腾讯接口
-        if not rows and hasattr(ak, "stock_zh_index_daily_tx"):
+        for label, fn in pipeline:
             try:
-                df = ak.stock_zh_index_daily_tx(symbol=sym)
-                rows = _extract_index_df(df, sym, start_iso, end_iso)
+                rows = fn()
+                if rows:
+                    sources[sym] = f"{label}({len(rows)}条)"
+                    logger.info("指数 %s 通过 %s 拉取成功：%d 条", sym, label, len(rows))
+                    break
+                sym_errs.append(f"{label}:空")
             except Exception as exc:
-                logger.warning("指数 %s stock_zh_index_daily_tx 失败: %s", sym, exc)
+                sym_errs.append(f"{label}:{type(exc).__name__}({exc})")
+                logger.warning("指数 %s %s 失败: %s", sym, label, exc)
 
-        # 源3：AKShare 新浪接口
-        if not rows and hasattr(ak, "stock_zh_index_daily"):
-            try:
-                df = ak.stock_zh_index_daily(symbol=sym)
-                rows = _extract_index_df(df, sym, start_iso, end_iso)
-            except Exception as exc:
-                logger.warning("指数 %s stock_zh_index_daily 失败: %s", sym, exc)
-
-        # 源4：AKShare 东方财富接口
-        if not rows and hasattr(ak, "index_zh_a_hist"):
-            try:
-                df = ak.index_zh_a_hist(
-                    symbol=ak_code,
-                    period="daily",
-                    start_date=start_yyyymmdd,
-                    end_date=end_yyyymmdd,
-                )
-                rows = _extract_index_df(df, sym, start_iso, end_iso)
-            except Exception as exc:
-                logger.warning("指数 %s index_zh_a_hist 失败: %s", sym, exc)
-
-        if not rows and hasattr(ak, "stock_zh_index_daily_em"):
-            try:
-                df = ak.stock_zh_index_daily_em(symbol=sym)
-                rows = _extract_index_df(df, sym, start_iso, end_iso)
-            except Exception as exc:
-                logger.warning("指数 %s stock_zh_index_daily_em 失败: %s", sym, exc)
-
+        if not rows:
+            errors[sym] = " | ".join(sym_errs)
         all_rows.extend(rows)
-        time.sleep(0.15)
+        time.sleep(0.1)
 
-    return upsert_index_rows(all_rows)
+    if all_rows:
+        _INDEX_MEMORY_FALLBACK = list(all_rows)
+
+    written = 0
+    db_error = ""
+    if all_rows:
+        try:
+            written = upsert_index_rows(all_rows)
+        except Exception as exc:
+            db_error = f"{type(exc).__name__}: {exc}"
+            logger.exception("index_daily 写入 SQLite 失败（已启用内存兜底绘制）: %s", exc)
+
+    return {
+        "written": written,
+        "fetched_rows": len(all_rows),
+        "sources": sources,
+        "errors": errors,
+        "db_error": db_error,
+        "range": f"{start_iso}~{end_iso}",
+    }
+
+
+def sync_indices_daily(start_yyyymmdd: str, end_yyyymmdd: str) -> int:
+    return int(sync_indices_daily_verbose(start_yyyymmdd, end_yyyymmdd)["written"])
 
 
 def run_daily_after_hours_sync(lookback_days: int = 7) -> dict:
@@ -350,7 +452,7 @@ def run_daily_after_hours_sync(lookback_days: int = 7) -> dict:
     end_str = now.strftime("%Y%m%d")
 
     kline_cnt = sync_etf_klines(start_str, end_str)
-    idx_cnt = sync_indices_daily(start_str, end_str)
+    idx_res = sync_indices_daily_verbose(start_str, end_str)
 
     sse_rows = []
     cur = start_dt
@@ -367,7 +469,8 @@ def run_daily_after_hours_sync(lookback_days: int = 7) -> dict:
         "status": "ok",
         "range": f"{start_str}~{end_str}",
         "kline_rows": kline_cnt,
-        "index_rows": idx_cnt,
+        "index_rows": idx_res["written"],
+        "index_sources": idx_res["sources"],
         "share_rows": share_cnt,
         "synced_at": now.strftime("%Y-%m-%d %H:%M:%S"),
     }
@@ -384,7 +487,7 @@ def run_historical_backfill(days: int = 730, sample_weekly_before_days: int = 12
     start_str, end_str = start_dt.strftime("%Y%m%d"), now.strftime("%Y%m%d")
 
     kline_cnt = sync_etf_klines(start_str, end_str)
-    idx_cnt = sync_indices_daily(start_str, end_str)
+    idx_res = sync_indices_daily_verbose(start_str, end_str)
 
     sse_rows = []
     cutoff = now - timedelta(days=sample_weekly_before_days)
@@ -403,7 +506,8 @@ def run_historical_backfill(days: int = 730, sample_weekly_before_days: int = 12
     return {
         "status": "backfill_complete",
         "kline_rows": kline_cnt,
-        "index_rows": idx_cnt,
+        "index_rows": idx_res["written"],
+        "index_sources": idx_res["sources"],
         "share_rows": share_cnt,
         "synced_at": now.strftime("%Y-%m-%d %H:%M:%S"),
     }

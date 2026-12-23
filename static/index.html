@@ -67,6 +67,14 @@
     .alert-banner[data-level="WATCH"] {
       border-color: rgba(245,158,11,0.6); background: rgba(245,158,11,0.10);
     }
+    .idx-warn-bar {
+      display: none; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 12px; border-radius: 8px; margin-bottom: 10px;
+      background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.45);
+      color: #fcd34d; font-size: 12px;
+    }
+    .idx-warn-bar.show { display: flex; }
+
     .kpi-grid {
       display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px;
     }
@@ -139,6 +147,7 @@
       <span id="sync-status-text" class="sync-toast"></span>
       <a class="nav-link radar-cta" href="/radar">⚡ 盘中急拉/急跌/滞涨雷达 →</a>
       <button onclick="pollIntradayMonitor(true)">刷新盘中快照</button>
+      <button id="btn-sync-idx" onclick="triggerIndicesSync()">补齐三大指数</button>
       <button onclick="triggerDailySync()">盘后增量同步</button>
       <button id="btn-backfill" class="primary" onclick="triggerBackfill()">回填近2年历史</button>
     </div>
@@ -199,6 +208,11 @@
           <option value="none">标注：隐藏</option>
         </select>
       </div>
+    </div>
+
+    <div id="idx-warn-bar" class="idx-warn-bar">
+      <span id="idx-warn-text">三大指数历史序列暂缺</span>
+      <button onclick="triggerIndicesSync()">立即补齐三大指数</button>
     </div>
 
     <div id="main-chart"></div>
@@ -322,10 +336,40 @@
     loadHistoryFromBackend(currentRange, currentFocus);
   }
 
+  function updateIndexWarnBar(data) {
+    const bar = document.getElementById("idx-warn-bar");
+    const txt = document.getElementById("idx-warn-text");
+    if (!data || data.isDemo) {
+      bar.classList.remove("show");
+      return;
+    }
+    const idx = data.indices || {};
+    const required = [
+      ["sh000300", "沪深300"],
+      ["sz399006", "创业板指"],
+      ["sh000688", "科创50"]
+    ];
+    const missing = required.filter(([k]) => !Array.isArray(idx[k]) || idx[k].length === 0).map(([, n]) => n);
+    const dbg = data.index_debug || {};
+    if (missing.length === 0) {
+      bar.classList.remove("show");
+      return;
+    }
+    let detail = `缺失指数历史曲线：${missing.join("、")}`;
+    if (dbg.db_error) detail += ` | SQLite异常: ${dbg.db_error}`;
+    const errKeys = Object.keys(dbg.errors || {});
+    if (errKeys.length) {
+      const sample = dbg.errors[errKeys[0]];
+      detail += ` | 接口报错: ${sample.slice(0, 120)}`;
+    }
+    txt.textContent = `⚠ ${detail}`;
+    bar.classList.add("show");
+  }
+
   async function loadHistoryFromBackend(rangeKey = "2y", focusCode = "ALL") {
     const badge = document.getElementById("data-mode-badge");
     try {
-      const res = await fetch(`${API_BASE}/api/history?range_key=${rangeKey}&code=${focusCode}`);
+      const res = await fetch(`${API_BASE}/api/history?range_key=${rangeKey}&code=${focusCode}`, { cache: "no-store" });
       const data = await res.json();
       if (data.empty) {
         historyCache = DEMO_HISTORY;
@@ -336,6 +380,7 @@
         badge.className = "badge live";
         badge.textContent = `SQLite 真实数据 (${data.dates.length} 交易日)`;
       }
+      updateIndexWarnBar(historyCache);
       renderHistoryKPIs(historyCache);
       renderCharts();
       renderSignalChips(historyCache);
@@ -344,6 +389,7 @@
       historyCache = DEMO_HISTORY;
       badge.className = "badge warn";
       badge.textContent = "后端离线 · 演示模式";
+      updateIndexWarnBar(historyCache);
       renderHistoryKPIs(historyCache);
       renderCharts();
       renderSignalChips(historyCache);
@@ -391,7 +437,7 @@
       return {
         name: s.label,
         coord: [s.date, leftData[idx]],
-        value: s.type === "inflow" ? `托举` : `赎回`,
+        value: s.type === "inflow" ? "托举" : "赎回",
         symbolSize: 42,
         itemStyle: { color: s.type === "inflow" ? "#ef4444" : "#10b981" },
         label: { color: "#fff", fontSize: 10, fontWeight: "bold" }
@@ -419,8 +465,8 @@
           symbol: "none",
           lineStyle: { type: "dashed", width: 1.2 },
           data: [
-            { yAxis: 70, label: { formatter: "70% 托底重仓线", color: "#fca5a5" }, lineStyle: { color: "#ef4444" } },
-            { yAxis: 25, label: { formatter: "25% 减持警戒线", color: "#6ee7b7" }, lineStyle: { color: "#10b981" } }
+            { yAxis: 70, label: { position: "insideEndTop", formatter: "70% 托底重仓线", color: "#fca5a5" }, lineStyle: { color: "#ef4444" } },
+            { yAxis: 25, label: { position: "insideEndTop", formatter: "25% 减持警戒线", color: "#6ee7b7" }, lineStyle: { color: "#10b981" } }
           ]
         } : undefined
       }
@@ -442,7 +488,9 @@
         yAxisIndex: 1,
         smooth: 0.15,
         showSymbol: false,
-        lineStyle: { width: 1.8, color: cfg.color },
+        connectNulls: true,
+        lineStyle: { width: 1.9, color: cfg.color },
+        itemStyle: { color: cfg.color },
         data: indexScale === "pct" ? toRelPct(rawArr) : rawArr
       });
     });
@@ -456,7 +504,7 @@
         textStyle: { color: "#e2e8f0", fontSize: 12 }
       },
       legend: { top: 0, textStyle: { color: "#cbd5e1" } },
-      grid: { left: 56, right: 60, top: 38, bottom: 26 },
+      grid: { left: 56, right: 64, top: 38, bottom: 26 },
       xAxis: {
         type: "category",
         data: data.dates,
@@ -475,6 +523,7 @@
         {
           type: "value",
           name: indexScale === "pct" ? "区间涨跌(%)" : "指数点位",
+          scale: indexScale === "raw",
           axisLabel: { color: "#94a3b8", formatter: v => indexScale === "pct" ? `${v}%` : v },
           splitLine: { show: false }
         }
@@ -490,7 +539,7 @@
         borderColor: "#334155",
         textStyle: { color: "#e2e8f0", fontSize: 12 }
       },
-      grid: { left: 56, right: 60, top: 20, bottom: 38 },
+      grid: { left: 56, right: 64, top: 20, bottom: 38 },
       dataZoom: [
         { type: "inside", xAxisIndex: 0 },
         { type: "slider", height: 18, bottom: 4, borderColor: "#334155", textStyle: { color: "#94a3b8" } }
@@ -543,7 +592,7 @@
 
   async function pollIntradayMonitor(manual = false) {
     try {
-      const res = await fetch(`${API_BASE}/api/intraday`);
+      const res = await fetch(`${API_BASE}/api/intraday`, { cache: "no-store" });
       const live = await res.json();
 
       const banner = document.getElementById("intraday-alert-banner");
@@ -590,6 +639,28 @@
       if (manual) alert("盘中行情拉取失败，请检查后端 FastAPI 服务和网络连接。");
       clearTimeout(intradayTimer);
       intradayTimer = setTimeout(() => pollIntradayMonitor(false), 30000);
+    }
+  }
+
+  async function triggerIndicesSync() {
+    const btn = document.getElementById("btn-sync-idx");
+    const el = document.getElementById("sync-status-text");
+    if (btn) btn.disabled = true;
+    el.textContent = "正在补齐三大指数历史日线...";
+    try {
+      const res = await fetch(`${API_BASE}/api/sync/indices?days=1100`, { method: "POST" });
+      const info = await res.json();
+      if (info.status === "ok") {
+        const srcText = Object.values(info.sources || {}).join(" / ");
+        el.textContent = `指数补齐完成：写入 ${info.index_rows || 0} 条 (${srcText || "内存兜底"})`;
+        await loadHistoryFromBackend(currentRange, currentFocus);
+      } else {
+        el.textContent = `指数补齐失败：${JSON.stringify(info.errors || info.db_error || "未知错误").slice(0, 120)}`;
+      }
+    } catch (err) {
+      el.textContent = `指数补齐请求失败：${err}`;
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
