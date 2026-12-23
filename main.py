@@ -21,6 +21,7 @@ from fetcher import (
     run_historical_backfill,
     sync_indices_daily,
 )
+from radar import build_radar_snapshot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("main")
@@ -75,7 +76,7 @@ async def lifespan(app: FastAPI):
     scheduler.shutdown()
 
 
-app = FastAPI(title="A股国家队ETF实时监控后端", lifespan=lifespan)
+app = FastAPI(title="A股国家队ETF实时监控与盘中异动雷达", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -95,6 +96,35 @@ def serve_frontend():
     if index_file.exists():
         return FileResponse(index_file)
     return {"message": "未找到 static/index.html，请确认前端文件已就位"}
+
+
+@app.get("/radar")
+def serve_radar():
+    radar_file = static_dir / "radar.html"
+    if radar_file.exists():
+        return FileResponse(radar_file)
+    return {"message": "未找到 static/radar.html"}
+
+
+@app.get("/api/radar/snapshot")
+async def api_radar_snapshot(
+    codes: str = Query("159558,159530,562500,588000,510300"),
+    surge_pct: float = Query(0.65, ge=0.2, le=5.0),
+    drop_pct: float = Query(0.65, ge=0.2, le=5.0),
+    stall_gain: float = Query(0.80, ge=0.2, le=8.0),
+    vol_mult: float = Query(1.8, ge=1.0, le=10.0),
+    cooldown_min: int = Query(8, ge=1, le=60),
+):
+    """盘中纯高信号异动雷达接口：仅监控急拉、急跌、高位滞涨、冲高破均线。"""
+    code_list = [c.strip() for c in codes.split(",") if c.strip()]
+    return await build_radar_snapshot(
+        codes=code_list,
+        surge_pct=surge_pct,
+        drop_pct=drop_pct,
+        stall_gain=stall_gain,
+        vol_mult=vol_mult,
+        cooldown_min=cooldown_min,
+    )
 
 
 @app.get("/api/intraday")

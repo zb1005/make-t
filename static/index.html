@@ -42,15 +42,17 @@
     }
     .badge.warn { background: rgba(245,158,11,0.16); color: var(--amber); }
     .badge.live { background: rgba(16,185,129,0.16); color: var(--green); }
-    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    button {
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button, a.nav-link {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       padding: 7px 13px; border-radius: 7px; cursor: pointer; font-size: 12px; font-weight: 600;
-      transition: all 0.15s ease;
+      transition: all 0.15s ease; text-decoration: none; display: inline-flex; align-items: center;
     }
-    button:hover { border-color: var(--blue); color: #fff; }
+    button:hover, a.nav-link:hover { border-color: var(--blue); color: #fff; }
     button.primary { background: #1d4ed8; border-color: #2563eb; color: #fff; }
     button.primary:hover { background: #2563eb; }
+    a.nav-link.radar-cta { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.55); color: #fca5a5; }
+    a.nav-link.radar-cta:hover { background: rgba(239,68,68,0.28); color: #fff; }
     button.active { background: rgba(56,189,248,0.2); border-color: var(--blue); color: var(--blue); }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
 
@@ -135,6 +137,7 @@
     </div>
     <div class="actions">
       <span id="sync-status-text" class="sync-toast"></span>
+      <a class="nav-link radar-cta" href="/radar">⚡ 盘中急拉/急跌/滞涨雷达 →</a>
       <button onclick="pollIntradayMonitor(true)">刷新盘中快照</button>
       <button onclick="triggerDailySync()">盘后增量同步</button>
       <button id="btn-backfill" class="primary" onclick="triggerBackfill()">回填近2年历史</button>
@@ -240,13 +243,12 @@
 
   let currentRange = "2y";
   let currentFocus = "ALL";
-  let leftMetric = "water"; // water | shares
-  let indexScale = "pct";   // pct | raw
+  let leftMetric = "water";
+  let indexScale = "pct";
   let historyCache = null;
   let intradayTimer = null;
   let syncPollTimer = null;
 
-  // 空库冷启动时的演示基线数据（仅在 SQLite 为空时展示，回填后立即切换为真实数据库数据）
   const DEMO_HISTORY = {
     empty: true,
     isDemo: true,
@@ -550,7 +552,6 @@
         `<strong>[${live.is_trading ? (live.is_tail_session ? "尾盘重点监控" : "盘中实时") : "非交易时段"} · 进度 ${live.trading_progress_pct}%]</strong> ${live.alert_msg}`;
       document.getElementById("alert-meta").textContent = `快照时间: ${live.fetched_at}`;
 
-      // 更新三大指数 KPI
       const idxHtml = (live.indices || []).map(i => `
         <div>
           <span style="display:inline-block; width:64px; color:var(--muted);">${i.name}</span>
@@ -564,7 +565,6 @@
       document.getElementById("kpi-surge-meta").innerHTML =
         `整体折算倍率：<strong class="${live.aggregate_surge_ratio >= 1.8 ? 'up' : ''}">${live.aggregate_surge_ratio}x</strong> · 放量异动：<strong>${live.surge_count}/9</strong> 只`;
 
-      // 更新 9 只 ETF 监控表
       const tbody = document.getElementById("etf-table-body");
       tbody.innerHTML = (live.etfs || []).map(e => `
         <tr data-code="${e.code}"
