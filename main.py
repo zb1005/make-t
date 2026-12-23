@@ -1,6 +1,8 @@
 import logging
+import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -11,12 +13,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from analytics import build_history_payload, build_intraday_analysis
-from config import BASE_DIR, TZ_NAME
-from database import init_db
+from config import BASE_DIR, INDEX_POOL, TZ_NAME
+from database import get_conn, init_db
 from fetcher import (
     fetch_intraday_snapshot,
     run_daily_after_hours_sync,
     run_historical_backfill,
+    sync_indices_daily,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -43,9 +46,26 @@ def _scheduled_daily_job():
         _sync_lock["running"] = False
 
 
+def _auto_repair_missing_indices():
+    """启动自检：若三大指数历史数据缺失，自动在后台 2 秒内补齐近 2 年指数日线。"""
+    try:
+        with get_conn() as conn:
+            sym_cnt = conn.execute("SELECT COUNT(DISTINCT symbol) FROM index_daily").fetchone()[0]
+            row_cnt = conn.execute("SELECT COUNT(*) FROM index_daily").fetchone()[0]
+        if sym_cnt < len(INDEX_POOL) or row_cnt < 300:
+            now = datetime.now(ZoneInfo(TZ_NAME))
+            start_str = (now - timedelta(days=800)).strftime("%Y%m%d")
+            end_str = now.strftime("%Y%m%d")
+            written = sync_indices_daily(start_str, end_str)
+            logger.info("启动自检：自动补齐三大指数近2年历史数据完成，共写入 %d 条。", written)
+    except Exception as exc:
+        logger.warning("启动自检补齐三大指数失败: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    threading.Thread(target=_auto_repair_missing_indices, daemon=True).start()
     # 周一至周五 19:30（首轮盘后更新）与 08:40（次日盘前查漏补缺）
     scheduler.add_job(_scheduled_daily_job, CronTrigger(day_of_week="mon-fri", hour=19, minute=30))
     scheduler.add_job(_scheduled_daily_job, CronTrigger(day_of_week="mon-fri", hour=8, minute=40))
@@ -98,6 +118,16 @@ def api_history(
 ):
     """历史走势接口：返回控盘水位、份额、净申赎、3大指数与自动标注的大流入托举点。"""
     return build_history_payload(range_key=range_key, focus_code=code)
+
+
+@app.post("/api/sync/indices")
+def api_sync_indices(days: int = 800):
+    """快速单独补齐三大指数近 N 天日线（约 1-2 秒，无需重跑 ETF 份额回填）。"""
+    now = datetime.now(ZoneInfo(TZ_NAME))
+    start_str = (now - timedelta(days=days)).strftime("%Y%m%d")
+    end_str = now.strftime("%Y%m%d")
+    written = sync_indices_daily(start_str, end_str)
+    return {"status": "ok", "index_rows": written, "range": f"{start_str}~{end_str}"}
 
 
 @app.post("/api/sync/daily")

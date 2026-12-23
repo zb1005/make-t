@@ -136,7 +136,7 @@ def build_history_payload(range_key: str = "2y", focus_code: str = "ALL") -> dic
             f"""
             SELECT trade_date, symbol, close_price, pct_chg
             FROM index_daily
-            WHERE trade_date >= date('now', '-{lookback} days')
+            WHERE trade_date >= date('now', '-{lookback + 15} days')
             ORDER BY trade_date ASC
             """,
             conn,
@@ -194,10 +194,13 @@ def build_history_payload(range_key: str = "2y", focus_code: str = "ALL") -> dic
 
     idx_series = {}
     if not idx_df.empty:
-        idx_piv = idx_df.pivot(index="trade_date", columns="symbol", values="close_price").reindex(dates).ffill()
+        idx_piv = idx_df.pivot(index="trade_date", columns="symbol", values="close_price").sort_index()
+        # 先按并集日期前向填充，再精确切片回 ETF 交易日序列，避免非对齐日产生断点或首部空值
+        union_dates = sorted(set(idx_piv.index.tolist()) | set(dates))
+        idx_aligned = idx_piv.reindex(union_dates).ffill().reindex(dates).bfill()
         for sym in ["sh000300", "sz399006", "sh000688"]:
-            if sym in idx_piv.columns:
-                idx_series[sym] = [round(float(x), 2) if pd.notna(x) else None for x in idx_piv[sym]]
+            if sym in idx_aligned.columns and idx_aligned[sym].notna().any():
+                idx_series[sym] = [round(float(x), 2) if pd.notna(x) else None for x in idx_aligned[sym]]
 
     return {
         "empty": False,

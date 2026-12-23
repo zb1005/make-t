@@ -14,6 +14,7 @@ logger = logging.getLogger("fetcher")
 
 QUOTE_SCHEME = "https"
 QUOTE_HOST = "qt.gtimg.cn"
+KLINE_HOST = "web.ifzq.gtimg.cn"
 REFERER_HOST = "gu.qq.com"
 
 
@@ -93,7 +94,7 @@ async def fetch_intraday_snapshot() -> dict:
 def _find_col(df: pd.DataFrame, candidates: list[str]) -> str | None:
     for c in candidates:
         for col in df.columns:
-            if c in str(col):
+            if c.lower() in str(col).lower():
                 return col
     return None
 
@@ -201,29 +202,143 @@ def sync_etf_klines(start_yyyymmdd: str, end_yyyymmdd: str) -> int:
     return upsert_etf_rows(all_rows)
 
 
+def _fmt_iso_date(yyyymmdd: str) -> str:
+    s = str(yyyymmdd).replace("-", "").strip()
+    return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+
+
+def _fetch_index_from_tencent(symbol: str, start_iso: str, end_iso: str) -> list[dict]:
+    """直连腾讯日K接口拉取指数历史收盘价（绕开东方财富限流与AKShare接口变动）。"""
+    url = f"{QUOTE_SCHEME}://{KLINE_HOST}/appstock/app/fqkline/get"
+    referer = f"{QUOTE_SCHEME}://{REFERER_HOST}/"
+    # 单次拉取最多 1000 根日K，覆盖近 4 年交易日
+    params = {"param": f"{symbol},day,{start_iso},{end_iso},1000"}
+    with httpx.Client(timeout=10.0) as client:
+        resp = client.get(url, params=params, headers={"Referer": referer})
+        resp.raise_for_status()
+        payload = resp.json()
+
+    sym_obj = (payload.get("data") or {}).get(symbol) or {}
+    bars = sym_obj.get("day") or sym_obj.get("qfqday") or []
+    rows = []
+    prev_close = None
+    for bar in bars:
+        if not isinstance(bar, (list, tuple)) or len(bar) < 3:
+            continue
+        d_str = str(bar[0])[:10]
+        close_px = _safe_float(bar[2])
+        if close_px <= 0:
+            continue
+        pct = round(((close_px - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
+        prev_close = close_px
+        if start_iso <= d_str <= end_iso:
+            rows.append({
+                "trade_date": d_str,
+                "symbol": symbol,
+                "close_price": close_px,
+                "pct_chg": pct,
+            })
+    return rows
+
+
+def _extract_index_df(df: pd.DataFrame, symbol: str, start_iso: str, end_iso: str) -> list[dict]:
+    if df is None or df.empty:
+        return []
+    date_col = _find_col(df, ["日期", "date"])
+    close_col = _find_col(df, ["收盘", "close"])
+    pct_col = _find_col(df, ["涨跌幅", "pct_chg"])
+    if not date_col or not close_col:
+        return []
+
+    temp = df.copy()
+    temp["_d"] = temp[date_col].astype(str).str.slice(0, 10)
+    temp = temp.sort_values("_d")
+    temp = temp[(temp["_d"] >= start_iso) & (temp["_d"] <= end_iso)]
+
+    rows = []
+    prev_close = None
+    for _, r in temp.iterrows():
+        close_px = _safe_float(r[close_col])
+        if close_px <= 0:
+            continue
+        if pct_col and pd.notna(r[pct_col]):
+            pct = _safe_float(r[pct_col])
+        else:
+            pct = round(((close_px - prev_close) / prev_close) * 100.0, 2) if prev_close else 0.0
+        prev_close = close_px
+        rows.append({
+            "trade_date": r["_d"],
+            "symbol": symbol,
+            "close_price": close_px,
+            "pct_chg": pct,
+        })
+    return rows
+
+
 def sync_indices_daily(start_yyyymmdd: str, end_yyyymmdd: str) -> int:
-    """拉取沪深300、创业板指、科创50日线行情。"""
+    """
+    拉取沪深300、创业板指、科创50日线行情（4层多源容错）：
+    1. 腾讯直连日K接口 (主力，极速稳定、不限流)
+    2. AKShare 腾讯指数日线 (stock_zh_index_daily_tx)
+    3. AKShare 新浪指数日线 (stock_zh_index_daily)
+    4. AKShare 东方财富指数日线 (index_zh_a_hist / stock_zh_index_daily_em)
+    """
+    start_iso = _fmt_iso_date(start_yyyymmdd)
+    end_iso = _fmt_iso_date(end_yyyymmdd)
     all_rows = []
+
     for idx in INDEX_POOL:
+        sym = idx["symbol"]
+        ak_code = idx["ak_code"]
+        rows = []
+
+        # 源1：腾讯直连日K
         try:
-            df = ak.index_zh_a_hist(
-                symbol=idx["ak_code"],
-                period="daily",
-                start_date=start_yyyymmdd,
-                end_date=end_yyyymmdd,
-            )
-            if df is None or df.empty:
-                continue
-            for _, r in df.iterrows():
-                all_rows.append({
-                    "trade_date": str(r["日期"])[:10],
-                    "symbol": idx["symbol"],
-                    "close_price": _safe_float(r["收盘"]),
-                    "pct_chg": _safe_float(r["涨跌幅"]),
-                })
-            time.sleep(0.25)
+            rows = _fetch_index_from_tencent(sym, start_iso, end_iso)
+            if rows:
+                logger.info("指数 %s 通过腾讯直连拉取成功：%d 条", sym, len(rows))
         except Exception as exc:
-            logger.warning("指数日线拉取失败 %s: %s", idx["symbol"], exc)
+            logger.warning("指数 %s 腾讯直连失败，尝试备用源: %s", sym, exc)
+
+        # 源2：AKShare 腾讯接口
+        if not rows and hasattr(ak, "stock_zh_index_daily_tx"):
+            try:
+                df = ak.stock_zh_index_daily_tx(symbol=sym)
+                rows = _extract_index_df(df, sym, start_iso, end_iso)
+            except Exception as exc:
+                logger.warning("指数 %s stock_zh_index_daily_tx 失败: %s", sym, exc)
+
+        # 源3：AKShare 新浪接口
+        if not rows and hasattr(ak, "stock_zh_index_daily"):
+            try:
+                df = ak.stock_zh_index_daily(symbol=sym)
+                rows = _extract_index_df(df, sym, start_iso, end_iso)
+            except Exception as exc:
+                logger.warning("指数 %s stock_zh_index_daily 失败: %s", sym, exc)
+
+        # 源4：AKShare 东方财富接口
+        if not rows and hasattr(ak, "index_zh_a_hist"):
+            try:
+                df = ak.index_zh_a_hist(
+                    symbol=ak_code,
+                    period="daily",
+                    start_date=start_yyyymmdd,
+                    end_date=end_yyyymmdd,
+                )
+                rows = _extract_index_df(df, sym, start_iso, end_iso)
+            except Exception as exc:
+                logger.warning("指数 %s index_zh_a_hist 失败: %s", sym, exc)
+
+        if not rows and hasattr(ak, "stock_zh_index_daily_em"):
+            try:
+                df = ak.stock_zh_index_daily_em(symbol=sym)
+                rows = _extract_index_df(df, sym, start_iso, end_iso)
+            except Exception as exc:
+                logger.warning("指数 %s stock_zh_index_daily_em 失败: %s", sym, exc)
+
+        all_rows.extend(rows)
+        time.sleep(0.15)
+
     return upsert_index_rows(all_rows)
 
 
