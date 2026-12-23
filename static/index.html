@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A股国家队 ETF 实时持仓水位与多指数联动监控终端</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #263248;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --red: #ef4444;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --blue: #38bdf8;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+      padding: 16px 20px 36px;
+    }
+    .container { max-width: 1480px; margin: 0 auto; }
+    .topbar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .title-group h1 { font-size: 19px; font-weight: 700; letter-spacing: 0.3px; }
+    .title-group .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; background: rgba(56,189,248,0.14); color: var(--blue);
+      margin-left: 8px; vertical-align: middle;
+    }
+    .badge.warn { background: rgba(245,158,11,0.16); color: var(--amber); }
+    .badge.live { background: rgba(16,185,129,0.16); color: var(--green); }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      padding: 7px 13px; border-radius: 7px; cursor: pointer; font-size: 12px; font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--blue); color: #fff; }
+    button.primary { background: #1d4ed8; border-color: #2563eb; color: #fff; }
+    button.primary:hover { background: #2563eb; }
+    button.active { background: rgba(56,189,248,0.2); border-color: var(--blue); color: var(--blue); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .alert-banner {
+      padding: 10px 14px; border-radius: 9px; margin-bottom: 14px;
+      border: 1px solid var(--border); background: var(--panel);
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .alert-banner[data-level="STRONG_SUPPORT"], .alert-banner[data-level="HIGH_SURGE"] {
+      border-color: rgba(239,68,68,0.65); background: rgba(239,68,68,0.12);
+    }
+    .alert-banner[data-level="WATCH"] {
+      border-color: rgba(245,158,11,0.6); background: rgba(245,158,11,0.10);
+    }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px;
+    }
+    @media (max-width: 1024px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 640px) { .kpi-grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px;
+    }
+    .card-label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+    .card-value { font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .card-meta { color: var(--muted); font-size: 12px; margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .up { color: var(--red); }
+    .down { color: var(--green); }
+    .flat { color: var(--muted); }
+
+    .controls {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;
+      margin-bottom: 10px;
+    }
+    .ctrl-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .chk-label {
+      display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px;
+      border-radius: 6px; background: var(--panel-2); border: 1px solid var(--border); cursor: pointer;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+    #main-chart { width: 100%; height: 420px; }
+    #flow-chart { width: 100%; height: 170px; margin-top: 6px; }
+
+    .signals-strip {
+      display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 4px;
+    }
+    .sig-chip {
+      flex: 0 0 auto; padding: 7px 11px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--border); background: var(--panel-2); transition: all 0.15s;
+    }
+    .sig-chip:hover { border-color: var(--blue); }
+    .sig-chip.inflow { border-left: 3px solid var(--red); }
+    .sig-chip.outflow { border-left: 3px solid var(--green); }
+    .sig-chip .sig-date { font-weight: 700; font-size: 12px; }
+    .sig-chip .sig-val { font-size: 12px; margin-top: 2px; }
+
+    .table-wrap { overflow-x: auto; margin-top: 14px; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; background: rgba(30,41,59,0.5); }
+    tbody tr { cursor: pointer; transition: background 0.12s; }
+    tbody tr:hover { background: rgba(56,189,248,0.08); }
+    tbody tr.row-selected { background: rgba(56,189,248,0.16); }
+    tbody tr.row-surge-highlight { background: rgba(239,68,68,0.12); }
+    .pill {
+      display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-weight: 600;
+    }
+    .pill-surge { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    .pill-normal { background: rgba(148,163,184,0.15); color: var(--muted); }
+    .sync-toast { color: var(--amber); font-size: 12px; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <div class="title-group">
+      <h1>
+        A股国家队 ETF 实时持仓水位监控终端
+        <span id="data-mode-badge" class="badge">连接后端中...</span>
+      </h1>
+      <div class="sub">9大高控盘宽基 ETF 份额穿透 · 盘中折算放量脉冲雷达 · 沪深300 / 创业板指 / 科创50 多指数叠加</div>
+    </div>
+    <div class="actions">
+      <span id="sync-status-text" class="sync-toast"></span>
+      <button onclick="pollIntradayMonitor(true)">刷新盘中快照</button>
+      <button onclick="triggerDailySync()">盘后增量同步</button>
+      <button id="btn-backfill" class="primary" onclick="triggerBackfill()">回填近2年历史</button>
+    </div>
+  </div>
+
+  <div id="intraday-alert-banner" class="alert-banner" data-level="NORMAL">
+    <div id="alert-text">正在拉取 9 只核心宽基 ETF 盘中实时量能与三大指数行情...</div>
+    <div id="alert-meta" style="color: var(--muted); font-size: 12px;">每 15 秒自动刷新（休市 60 秒）</div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="card">
+      <div class="card-label">国家队推算持仓水位 (<span id="kpi-focus-label">9只宽基综合</span>)</div>
+      <div class="card-value" id="kpi-water">--%</div>
+      <div class="card-meta" id="kpi-water-meta">70%+ 托底重仓区 · 25% 以下减持警戒区</div>
+    </div>
+    <div class="card">
+      <div class="card-label">监控池最新总份额 / 最近日净申赎</div>
+      <div class="card-value" id="kpi-shares">-- 亿份</div>
+      <div class="card-meta" id="kpi-flow-meta">最近净申赎：-- 亿元</div>
+    </div>
+    <div class="card">
+      <div class="card-label">三大指数实时行情</div>
+      <div id="kpi-indices" style="margin-top: 4px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; font-weight: 600;">
+        <div>沪深300：--</div>
+        <div>创业板指：--</div>
+        <div>科创50：--</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-label">盘中 9 大宽基合计成交额 & 放量倍率</div>
+      <div class="card-value" id="kpi-live-amt">-- 亿元</div>
+      <div class="card-meta" id="kpi-surge-meta">整体折算倍率：--x · 放量家数：--/9</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="controls">
+      <div class="ctrl-group">
+        <button class="range-btn" data-range="6m" onclick="changeRange('6m')">近6月</button>
+        <button class="range-btn" data-range="1y" onclick="changeRange('1y')">近1年</button>
+        <button class="range-btn active" data-range="2y" onclick="changeRange('2y')">近2年</button>
+        <button class="range-btn" data-range="all" onclick="changeRange('all')">全部</button>
+        <span style="margin: 0 4px; color: var(--border);">|</span>
+        <button id="btn-left-water" class="active" onclick="setLeftMetric('water')">左轴：水位(%)</button>
+        <button id="btn-left-shares" onclick="setLeftMetric('shares')">左轴：份额(亿份)</button>
+        <button id="btn-reset-focus" style="display:none;" onclick="selectFocus('ALL')">返回9只综合视图</button>
+      </div>
+      <div class="ctrl-group">
+        <label class="chk-label"><input type="checkbox" id="chk-hs300" checked onchange="renderCharts()" /><span class="dot" style="background:#38bdf8"></span>沪深300</label>
+        <label class="chk-label"><input type="checkbox" id="chk-cyb" checked onchange="renderCharts()" /><span class="dot" style="background:#a78bfa"></span>创业板指</label>
+        <label class="chk-label"><input type="checkbox" id="chk-kc50" checked onchange="renderCharts()" /><span class="dot" style="background:#f59e0b"></span>科创50</label>
+        <button id="btn-idx-pct" class="active" onclick="setIndexScale('pct')">相对涨跌(%)</button>
+        <button id="btn-idx-raw" onclick="setIndexScale('raw')">原始点位</button>
+        <select id="sel-signal-filter" onchange="renderCharts()" style="background:var(--panel-2);color:var(--text);border:1px solid var(--border);padding:6px 8px;border-radius:6px;">
+          <option value="all">标注：全部拐点</option>
+          <option value="inflow">标注：仅大流入托举点</option>
+          <option value="none">标注：隐藏</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="main-chart"></div>
+    <div id="flow-chart"></div>
+
+    <div style="margin-top: 8px; color: var(--muted); font-size: 12px;">Z-Score 自动识别的大流入托举点与异常赎回点（点击卡片高亮定位）：</div>
+    <div id="signals-strip" class="signals-strip"></div>
+  </div>
+
+  <div class="card table-wrap">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <div style="font-weight:700; font-size:14px;">9 只国家队核心控盘宽基 ETF 实时监控矩阵（点击任意一行穿透查看单只历史走势）</div>
+      <div style="color:var(--muted); font-size:12px;">红底高亮 = 折算全天成交额 ≥ 20日均额 1.8 倍</div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>代码</th>
+          <th>ETF 名称</th>
+          <th>归属指数</th>
+          <th>最新价 / 涨跌幅</th>
+          <th>实时成交额 / 折算全天</th>
+          <th>20日均额</th>
+          <th>折算放量倍率</th>
+          <th>最新总份额</th>
+          <th>估算汇金占比</th>
+          <th>量能状态</th>
+        </tr>
+      </thead>
+      <tbody id="etf-table-body">
+        <tr><td colspan="10" style="text-align:center; color:var(--muted);">正在加载实时数据...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  const API_BASE = window.location.origin;
+  const mainChart = echarts.init(document.getElementById("main-chart"));
+  const flowChart = echarts.init(document.getElementById("flow-chart"));
+  echarts.connect([mainChart, flowChart]);
+
+  let currentRange = "2y";
+  let currentFocus = "ALL";
+  let leftMetric = "water"; // water | shares
+  let indexScale = "pct";   // pct | raw
+  let historyCache = null;
+  let intradayTimer = null;
+  let syncPollTimer = null;
+
+  // 空库冷启动时的演示基线数据（仅在 SQLite 为空时展示，回填后立即切换为真实数据库数据）
+  const DEMO_HISTORY = {
+    empty: true,
+    isDemo: true,
+    dates: [
+      "2024-02-06","2024-05-17","2024-09-24","2024-12-31","2025-04-07",
+      "2025-08-29","2025-12-31","2026-03-31","2026-06-30","2026-09-30",
+      "2026-11-27","2026-12-18","2026-12-22"
+    ],
+    water_level: [62.5, 68.0, 74.2, 76.5, 83.4, 79.1, 82.0, 56.4, 28.5, 42.0, 64.8, 74.2, 74.8],
+    total_shares_yi: [2480, 2720, 3050, 3190, 3540, 3360, 3490, 2410, 1280, 1890, 2860, 3310, 3345],
+    net_flow_yi: [380, 95, 210, 85, 520, -65, 110, -340, -490, 145, 460, 310, 125],
+    indices: {
+      sh000300: [3311, 3677, 3351, 3934, 3589, 4120, 4180, 4390, 4495, 4180, 3990, 3985, 3954],
+      sz399006: [1667, 1864, 1615, 2141, 1807, 2320, 2410, 2680, 2910, 2560, 2380, 2310, 2231],
+      sh000688: [718,  748,  672,  988,  892,  1120, 1185, 1410, 1590, 1420, 1345, 1329, 1280]
+    },
+    signals: [
+      { date: "2024-02-06", type: "inflow",  label: "托举 +380亿", net_flow_yi: 380, z_score: 2.9, breadth: 8 },
+      { date: "2025-04-07", type: "inflow",  label: "托举 +520亿", net_flow_yi: 520, z_score: 3.4, breadth: 9 },
+      { date: "2026-06-30", type: "outflow", label: "赎回 -490亿", net_flow_yi: -490, z_score: -3.1, breadth: 1 },
+      { date: "2026-11-27", type: "inflow",  label: "托举 +460亿", net_flow_yi: 460, z_score: 2.8, breadth: 9 },
+      { date: "2026-12-18", type: "inflow",  label: "托举 +310亿", net_flow_yi: 310, z_score: 2.3, breadth: 8 }
+    ]
+  };
+
+  function toRelPct(arr) {
+    if (!arr || !arr.length) return [];
+    const base = arr.find(v => v !== null && v > 0) || 1;
+    return arr.map(v => (v !== null ? Number((((v - base) / base) * 100).toFixed(2)) : null));
+  }
+
+  function fmtPct(val) {
+    if (val === null || val === undefined || Number.isNaN(val)) return "--";
+    const sign = val > 0 ? "+" : "";
+    return `${sign}${Number(val).toFixed(2)}%`;
+  }
+
+  function clsByNum(val) {
+    if (val > 0) return "up";
+    if (val < 0) return "down";
+    return "flat";
+  }
+
+  function changeRange(r) {
+    currentRange = r;
+    document.querySelectorAll(".range-btn").forEach(b => b.classList.toggle("active", b.dataset.range === r));
+    loadHistoryFromBackend(currentRange, currentFocus);
+  }
+
+  function setLeftMetric(m) {
+    leftMetric = m;
+    document.getElementById("btn-left-water").classList.toggle("active", m === "water");
+    document.getElementById("btn-left-shares").classList.toggle("active", m === "shares");
+    renderCharts();
+  }
+
+  function setIndexScale(s) {
+    indexScale = s;
+    document.getElementById("btn-idx-pct").classList.toggle("active", s === "pct");
+    document.getElementById("btn-idx-raw").classList.toggle("active", s === "raw");
+    renderCharts();
+  }
+
+  function selectFocus(code) {
+    currentFocus = code;
+    document.getElementById("btn-reset-focus").style.display = code === "ALL" ? "none" : "inline-block";
+    document.getElementById("kpi-focus-label").textContent = code === "ALL" ? "9只宽基综合" : `单只穿透: ${code}`;
+    document.querySelectorAll("#etf-table-body tr").forEach(tr => {
+      tr.classList.toggle("row-selected", tr.dataset.code === code);
+    });
+    loadHistoryFromBackend(currentRange, currentFocus);
+  }
+
+  async function loadHistoryFromBackend(rangeKey = "2y", focusCode = "ALL") {
+    const badge = document.getElementById("data-mode-badge");
+    try {
+      const res = await fetch(`${API_BASE}/api/history?range_key=${rangeKey}&code=${focusCode}`);
+      const data = await res.json();
+      if (data.empty) {
+        historyCache = DEMO_HISTORY;
+        badge.className = "badge warn";
+        badge.textContent = "空库演示基线 · 请点击右上角回填2年历史";
+      } else {
+        historyCache = data;
+        badge.className = "badge live";
+        badge.textContent = `SQLite 真实数据 (${data.dates.length} 交易日)`;
+      }
+      renderHistoryKPIs(historyCache);
+      renderCharts();
+      renderSignalChips(historyCache);
+    } catch (err) {
+      console.error("历史数据加载失败:", err);
+      historyCache = DEMO_HISTORY;
+      badge.className = "badge warn";
+      badge.textContent = "后端离线 · 演示模式";
+      renderHistoryKPIs(historyCache);
+      renderCharts();
+      renderSignalChips(historyCache);
+    }
+  }
+
+  function renderHistoryKPIs(data) {
+    if (!data || !data.dates.length) return;
+    const lastIdx = data.dates.length - 1;
+    const wl = data.water_level[lastIdx];
+    const sh = data.total_shares_yi[lastIdx];
+    const fl = data.net_flow_yi[lastIdx];
+
+    const wlEl = document.getElementById("kpi-water");
+    wlEl.textContent = `${wl.toFixed(1)}%`;
+    wlEl.className = "card-value " + (wl >= 70 ? "up" : wl <= 25 ? "down" : "");
+
+    const wlMeta = document.getElementById("kpi-water-meta");
+    if (wl >= 70) wlMeta.textContent = "处于 70%+ 高控盘托底区（政策安全垫扎实）";
+    else if (wl <= 25) wlMeta.textContent = "跌至 25% 以下低水位区（注意右侧移动止盈）";
+    else wlMeta.textContent = "处于中性震荡水位区（结合大盘量价与扩围宽度观察）";
+
+    document.getElementById("kpi-shares").textContent = `${sh.toFixed(1)} 亿份`;
+    const flowMeta = document.getElementById("kpi-flow-meta");
+    flowMeta.innerHTML = `最新交易日 (${data.dates[lastIdx]}) 估算净申赎：<span class="${clsByNum(fl)}" style="font-weight:700;">${fl >= 0 ? "+" : ""}${fl.toFixed(2)} 亿元</span>`;
+  }
+
+  function renderCharts() {
+    if (!historyCache) return;
+    const data = historyCache;
+    const isWater = leftMetric === "water";
+    const leftData = isWater ? data.water_level : data.total_shares_yi;
+    const leftName = isWater ? "国家队推算水位(%)" : "ETF合计份额(亿份)";
+
+    const sigFilter = document.getElementById("sel-signal-filter").value;
+    const filteredSignals = (data.signals || []).filter(s => {
+      if (sigFilter === "none") return false;
+      if (sigFilter === "inflow") return s.type === "inflow";
+      return true;
+    });
+
+    const markPoints = filteredSignals.map(s => {
+      const idx = data.dates.indexOf(s.date);
+      if (idx === -1) return null;
+      return {
+        name: s.label,
+        coord: [s.date, leftData[idx]],
+        value: s.type === "inflow" ? `托举` : `赎回`,
+        symbolSize: 42,
+        itemStyle: { color: s.type === "inflow" ? "#ef4444" : "#10b981" },
+        label: { color: "#fff", fontSize: 10, fontWeight: "bold" }
+      };
+    }).filter(Boolean);
+
+    const series = [
+      {
+        name: leftName,
+        type: "line",
+        yAxisIndex: 0,
+        smooth: 0.2,
+        showSymbol: false,
+        lineStyle: { width: 2.5, color: "#f87171" },
+        areaStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: "rgba(248,113,113,0.28)" },
+            { offset: 1, color: "rgba(248,113,113,0.02)" }
+          ])
+        },
+        data: leftData,
+        markPoint: { data: markPoints },
+        markLine: isWater ? {
+          silent: true,
+          symbol: "none",
+          lineStyle: { type: "dashed", width: 1.2 },
+          data: [
+            { yAxis: 70, label: { formatter: "70% 托底重仓线", color: "#fca5a5" }, lineStyle: { color: "#ef4444" } },
+            { yAxis: 25, label: { formatter: "25% 减持警戒线", color: "#6ee7b7" }, lineStyle: { color: "#10b981" } }
+          ]
+        } : undefined
+      }
+    ];
+
+    const idxConfigs = [
+      { chk: "chk-hs300", key: "sh000300", name: "沪深300",  color: "#38bdf8" },
+      { chk: "chk-cyb",   key: "sz399006", name: "创业板指", color: "#a78bfa" },
+      { chk: "chk-kc50",  key: "sh000688", name: "科创50",   color: "#f59e0b" }
+    ];
+
+    idxConfigs.forEach(cfg => {
+      if (!document.getElementById(cfg.chk).checked) return;
+      const rawArr = (data.indices && data.indices[cfg.key]) ? data.indices[cfg.key] : [];
+      if (!rawArr.length) return;
+      series.push({
+        name: cfg.name,
+        type: "line",
+        yAxisIndex: 1,
+        smooth: 0.15,
+        showSymbol: false,
+        lineStyle: { width: 1.8, color: cfg.color },
+        data: indexScale === "pct" ? toRelPct(rawArr) : rawArr
+      });
+    });
+
+    mainChart.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: "rgba(15,23,42,0.95)",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 12 }
+      },
+      legend: { top: 0, textStyle: { color: "#cbd5e1" } },
+      grid: { left: 56, right: 60, top: 38, bottom: 26 },
+      xAxis: {
+        type: "category",
+        data: data.dates,
+        axisLine: { lineStyle: { color: "#334155" } },
+        axisLabel: { color: "#94a3b8" }
+      },
+      yAxis: [
+        {
+          type: "value",
+          name: isWater ? "水位(%)" : "份额(亿份)",
+          min: isWater ? 0 : "dataMin",
+          max: isWater ? 100 : undefined,
+          axisLabel: { color: "#94a3b8" },
+          splitLine: { lineStyle: { color: "#1e293b" } }
+        },
+        {
+          type: "value",
+          name: indexScale === "pct" ? "区间涨跌(%)" : "指数点位",
+          axisLabel: { color: "#94a3b8", formatter: v => indexScale === "pct" ? `${v}%` : v },
+          splitLine: { show: false }
+        }
+      ],
+      series
+    }, true);
+
+    flowChart.setOption({
+      backgroundColor: "transparent",
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: "rgba(15,23,42,0.95)",
+        borderColor: "#334155",
+        textStyle: { color: "#e2e8f0", fontSize: 12 }
+      },
+      grid: { left: 56, right: 60, top: 20, bottom: 38 },
+      dataZoom: [
+        { type: "inside", xAxisIndex: 0 },
+        { type: "slider", height: 18, bottom: 4, borderColor: "#334155", textStyle: { color: "#94a3b8" } }
+      ],
+      xAxis: {
+        type: "category",
+        data: data.dates,
+        axisLine: { lineStyle: { color: "#334155" } },
+        axisLabel: { color: "#94a3b8" }
+      },
+      yAxis: {
+        type: "value",
+        name: "净申赎(亿)",
+        axisLabel: { color: "#94a3b8" },
+        splitLine: { lineStyle: { color: "#1e293b" } }
+      },
+      series: [{
+        name: "日估算净申赎(亿元)",
+        type: "bar",
+        data: data.net_flow_yi.map(v => ({
+          value: v,
+          itemStyle: { color: v >= 0 ? "#ef4444" : "#10b981" }
+        }))
+      }]
+    }, true);
+  }
+
+  function renderSignalChips(data) {
+    const box = document.getElementById("signals-strip");
+    const sigs = (data.signals || []).slice().reverse();
+    if (!sigs.length) {
+      box.innerHTML = '<div style="color:var(--muted); padding:4px 0;">当前时间范围暂无达到 Z-Score ≥ 2.0 阈值的极端异动拐点。</div>';
+      return;
+    }
+    box.innerHTML = sigs.map(s => `
+      <div class="sig-chip ${s.type}" onclick="highlightDate('${s.date}')">
+        <div class="sig-date">${s.date} · Z=${s.z_score}</div>
+        <div class="sig-val ${s.type === 'inflow' ? 'up' : 'down'}">${s.label} (${s.breadth}/9 扩围)</div>
+      </div>
+    `).join("");
+  }
+
+  function highlightDate(dateStr) {
+    if (!historyCache) return;
+    const idx = historyCache.dates.indexOf(dateStr);
+    if (idx >= 0) {
+      mainChart.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: idx });
+    }
+  }
+
+  async function pollIntradayMonitor(manual = false) {
+    try {
+      const res = await fetch(`${API_BASE}/api/intraday`);
+      const live = await res.json();
+
+      const banner = document.getElementById("intraday-alert-banner");
+      banner.dataset.level = live.alert_level;
+      document.getElementById("alert-text").innerHTML =
+        `<strong>[${live.is_trading ? (live.is_tail_session ? "尾盘重点监控" : "盘中实时") : "非交易时段"} · 进度 ${live.trading_progress_pct}%]</strong> ${live.alert_msg}`;
+      document.getElementById("alert-meta").textContent = `快照时间: ${live.fetched_at}`;
+
+      // 更新三大指数 KPI
+      const idxHtml = (live.indices || []).map(i => `
+        <div>
+          <span style="display:inline-block; width:64px; color:var(--muted);">${i.name}</span>
+          <span>${Number(i.price).toFixed(2)}</span>
+          <span class="${clsByNum(i.pct_chg)}" style="margin-left:8px;">${fmtPct(i.pct_chg)}</span>
+        </div>
+      `).join("");
+      if (idxHtml) document.getElementById("kpi-indices").innerHTML = idxHtml;
+
+      document.getElementById("kpi-live-amt").textContent = `${Number(live.total_live_amount_yi).toFixed(2)} 亿元`;
+      document.getElementById("kpi-surge-meta").innerHTML =
+        `整体折算倍率：<strong class="${live.aggregate_surge_ratio >= 1.8 ? 'up' : ''}">${live.aggregate_surge_ratio}x</strong> · 放量异动：<strong>${live.surge_count}/9</strong> 只`;
+
+      // 更新 9 只 ETF 监控表
+      const tbody = document.getElementById("etf-table-body");
+      tbody.innerHTML = (live.etfs || []).map(e => `
+        <tr data-code="${e.code}"
+            class="${e.is_surge ? 'row-surge-highlight' : ''} ${currentFocus === e.code ? 'row-selected' : ''}"
+            onclick="selectFocus('${e.code}')">
+          <td style="font-weight:700; color:var(--blue);">${e.code}</td>
+          <td>${e.name}</td>
+          <td style="color:var(--muted);">${e.group}</td>
+          <td class="${clsByNum(e.pct_chg)}" style="font-weight:600;">${Number(e.price).toFixed(3)} (${fmtPct(e.pct_chg)})</td>
+          <td>${Number(e.amount_yi).toFixed(2)}亿 / <span style="color:var(--muted);">${Number(e.projected_amount_yi).toFixed(2)}亿</span></td>
+          <td style="color:var(--muted);">${e.avg_20d_amount_yi > 0 ? Number(e.avg_20d_amount_yi).toFixed(2) + "亿" : "待回填"}</td>
+          <td class="${e.is_surge ? 'up' : ''}" style="font-weight:700;">${Number(e.surge_ratio).toFixed(2)}x</td>
+          <td>${e.latest_shares_yi ? Number(e.latest_shares_yi).toFixed(2) + "亿份" : "待回填"}</td>
+          <td>${e.est_huijin_pct ? Number(e.est_huijin_pct).toFixed(1) + "%" : "--"}</td>
+          <td>${e.is_surge ? '<span class="pill pill-surge">放量托举</span>' : '<span class="pill pill-normal">平稳</span>'}</td>
+        </tr>
+      `).join("");
+
+      clearTimeout(intradayTimer);
+      intradayTimer = setTimeout(() => pollIntradayMonitor(false), live.is_trading ? 15000 : 60000);
+    } catch (err) {
+      console.error("盘中实时拉取失败:", err);
+      if (manual) alert("盘中行情拉取失败，请检查后端 FastAPI 服务和网络连接。");
+      clearTimeout(intradayTimer);
+      intradayTimer = setTimeout(() => pollIntradayMonitor(false), 30000);
+    }
+  }
+
+  async function triggerDailySync() {
+    const res = await fetch(`${API_BASE}/api/sync/daily`, { method: "POST" });
+    const info = await res.json();
+    document.getElementById("sync-status-text").textContent = info.message || "盘后同步任务运行中...";
+    watchSyncStatus();
+  }
+
+  async function triggerBackfill() {
+    const btn = document.getElementById("btn-backfill");
+    btn.disabled = true;
+    const res = await fetch(`${API_BASE}/api/sync/backfill?days=730`, { method: "POST" });
+    const info = await res.json();
+    document.getElementById("sync-status-text").textContent = info.message || "正在后台回填近2年历史数据（约1-2分钟）...";
+    watchSyncStatus();
+  }
+
+  function watchSyncStatus() {
+    clearInterval(syncPollTimer);
+    syncPollTimer = setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/sync/status`);
+        const st = await res.json();
+        const el = document.getElementById("sync-status-text");
+        if (st.running) {
+          el.textContent = `后台任务运行中 (${st.task_type || "sync"})...`;
+        } else {
+          clearInterval(syncPollTimer);
+          document.getElementById("btn-backfill").disabled = false;
+          const r = st.last_result || {};
+          if (r.status === "error") {
+            el.textContent = `同步出错: ${r.error}`;
+          } else {
+            el.textContent = `同步完成：份额 ${r.share_rows || 0} 条 · 指数 ${r.index_rows || 0} 条`;
+            loadHistoryFromBackend(currentRange, currentFocus);
+            pollIntradayMonitor(false);
+          }
+        }
+      } catch (e) {
+        clearInterval(syncPollTimer);
+      }
+    }, 3000);
+  }
+
+  window.addEventListener("resize", () => { mainChart.resize(); flowChart.resize(); });
+  document.addEventListener("DOMContentLoaded", () => {
+    loadHistoryFromBackend("2y", "ALL");
+    pollIntradayMonitor(false);
+  });
+</script>
+</body>
+</html>
