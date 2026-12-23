@@ -139,9 +139,15 @@
     /* 中间图表区 */
     .chart-toolbar {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
-    #main-chart { width: 100%; height: 430px; }
+    .src-warn {
+      display: none; margin-bottom: 6px; padding: 6px 10px; border-radius: 6px;
+      background: rgba(245,158,11,0.14); border: 1px solid rgba(245,158,11,0.45);
+      color: #fcd34d; font-size: 11px;
+    }
+    .src-warn.show { display: block; }
+    #main-chart { width: 100%; height: 445px; }
     #vol-chart { width: 100%; height: 125px; margin-top: 6px; display: none; }
     .legend-tip {
       margin-top: 8px; display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted);
@@ -259,6 +265,7 @@
         </div>
         <div class="sub-muted" id="chart-stat-line">仅标注明显风险/机会异动点</div>
       </div>
+      <div class="src-warn" id="src-warn"></div>
 
       <div id="main-chart"></div>
       <div id="vol-chart"></div>
@@ -301,6 +308,7 @@
   const COLORS = ["#38bdf8", "#f43f5e", "#f59e0b", "#a78bfa", "#10b981", "#fb923c", "#e879f9", "#2dd4bf"];
   const STORAGE_KEY = "make_t_radar_watchlist_v1";
   const OVERLAY_KEY = "make_t_radar_overlay_v1";
+  const MAJOR_TICKS = new Set(["09:30", "10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"]);
 
   let watchlist = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || ["159558", "159530", "562500", "588000", "510300"];
   let overlaySet = new Set(JSON.parse(localStorage.getItem(OVERLAY_KEY) || "null") || ["159558", "159530", "562500"]);
@@ -312,13 +320,25 @@
   let notifyOn = false;
   let lastSnapshot = null;
 
-  // 防止同一信号反复弹窗播报；首次加载把历史已有信号标记为已读，只播报实时新冒出的异动
   let initialized = false;
   const seenSignalIds = new Set();
 
   const mainChart = echarts.init(document.getElementById("main-chart"));
   const volChart = echarts.init(document.getElementById("vol-chart"));
   echarts.connect([mainChart, volChart]);
+
+  function buildFullDayAxis(extraTimes = []) {
+    const slots = [];
+    for (let m = 9 * 60 + 30; m <= 11 * 60 + 30; m++) {
+      slots.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+    }
+    for (let m = 13 * 60; m <= 15 * 60; m++) {
+      slots.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+    }
+    const set = new Set(slots);
+    extraTimes.forEach(t => { if (t && /^\d{2}:\d{2}$/.test(t) && !set.has(t)) { slots.push(t); set.add(t); } });
+    return slots.sort();
+  }
 
   function saveState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(watchlist));
@@ -504,7 +524,6 @@
       const data = await res.json();
       lastSnapshot = data;
 
-      // 首次拉取仅登记历史信号，后续轮询冒出新信号立刻语音+弹窗提醒
       if (!initialized) {
         (data.signals || []).forEach(s => seenSignalIds.add(s.id));
         initialized = true;
@@ -541,7 +560,6 @@
     sp.className = "pill " + (sess.code === "CLOSED" || sess.code === "LUNCH" ? "warn" : "live");
     document.getElementById("clock-pill").textContent = `${data.date || ""} ${data.fetched_at || "--"}`;
 
-    // 外围条
     const ov = data.overseas || {};
     const ovHtml = (ov.items || []).map(x => `
       <span class="ov-item">
@@ -595,7 +613,7 @@
             <span>委比: <strong class="${clsNum(e.imbalance)}">${e.imbalance > 0 ? "+" : ""}${e.imbalance}%</strong></span>
           </div>
           <div class="etf-foot">
-            <span class="sub-muted">${e.code} · 量比 ${e.vol_ratio}x · 额 ${e.amount_yi}亿</span>
+            <span class="sub-muted">${e.code} · ${e.data_source || "--"}(${e.bar_count || 0}) · 额 ${e.amount_yi}亿</span>
             <div style="display:flex; gap:4px;">
               <button class="mini-btn" onclick="event.stopPropagation(); focusOnCode('${e.code}', true)">单图</button>
               <button class="mini-btn" onclick="removeCode('${e.code}', event)" title="移除">×</button>
@@ -610,19 +628,42 @@
     const etfs = data.etfs || [];
     if (!etfs.length) return;
 
+    const warnEl = document.getElementById("src-warn");
+    const fallbackItems = etfs.filter(e => e.data_source === "仅实时快照");
+    if (fallbackItems.length) {
+      const sampleErr = fallbackItems[0].fetch_error || "外部历史分时接口暂时无响应";
+      warnEl.textContent = `⚠ 分时历史源拉取降级（当前仅显示实时快照累点）：${sampleErr}。请查看后端终端日志或稍后自动重试。`;
+      warnEl.classList.add("show");
+    } else {
+      warnEl.classList.remove("show");
+    }
+
     if (chartMode === "multi") {
       const selected = etfs.filter(e => overlaySet.has(e.code));
       const activeList = selected.length ? selected : [etfs[0]];
-      const times = activeList.reduce((best, e) => (e.times.length > best.length ? e.times : best), []);
+      const extraTimes = activeList.flatMap(e => e.times || []);
+      const axisTimes = buildFullDayAxis(extraTimes);
+      const srcSummary = Array.from(new Set(activeList.map(e => `${e.data_source || "--"}(${e.bar_count || 0})`))).join(" · ");
+      const totalSigs = activeList.reduce((acc, e) => acc + (e.signals || []).length, 0);
 
       document.getElementById("chart-focus-title").textContent = `同图跟踪 ${activeList.length} 只 ETF`;
-      const totalSigs = activeList.reduce((acc, e) => acc + (e.signals || []).length, 0);
-      document.getElementById("chart-stat-line").textContent = `今日共捕捉 ${totalSigs} 个高信号异动点`;
+      document.getElementById("chart-stat-line").textContent = `分时源: ${srcSummary} · 今日捕捉 ${totalSigs} 个异动点`;
 
-      const series = activeList.map((e) => {
+      // 计算合理纵轴范围，确保 0% 基准线与曲线清晰可见
+      let allVals = [0];
+      activeList.forEach(e => (e.pct_series || []).forEach(v => { if (v !== null && !Number.isNaN(v)) allVals.push(v); }));
+      const rawMin = Math.min(...allVals);
+      const rawMax = Math.max(...allVals);
+      const pad = Math.max(0.25, (rawMax - rawMin) * 0.12);
+
+      const legendNames = [];
+      const series = activeList.map((e, sIdx) => {
+        const sName = `${e.name}(${e.code})`;
+        legendNames.push(sName);
         const color = COLORS[etfs.findIndex(x => x.code === e.code) % COLORS.length];
-        const tMap = new Map(e.times.map((t, i) => [t, e.pct_series[i]]));
-        const aligned = times.map(t => (tMap.has(t) ? tMap.get(t) : null));
+        const tMap = new Map((e.times || []).map((t, i) => [t, e.pct_series[i]]));
+        const aligned = axisTimes.map(t => (tMap.has(t) ? tMap.get(t) : null));
+        const validCount = aligned.filter(v => v !== null).length;
 
         const markPoints = (e.signals || []).map(s => {
           const mpColor = s.type === "SURGE_SPIKE" ? "#ef4444"
@@ -639,53 +680,70 @@
         });
 
         return {
-          name: `${e.name}(${e.code})`,
+          name: sName,
           type: "line",
           smooth: 0.15,
-          showSymbol: false,
+          showSymbol: validCount <= 3,
+          symbolSize: validCount <= 3 ? 7 : 4,
           connectNulls: true,
           lineStyle: { width: e.code === focusCode ? 2.6 : 1.9, color },
           itemStyle: { color },
           data: aligned,
-          markPoint: { data: markPoints }
+          markPoint: { data: markPoints },
+          markLine: sIdx === 0 ? {
+            silent: true,
+            symbol: "none",
+            lineStyle: { type: "dashed", color: "#475569", width: 1 },
+            label: { show: false },
+            data: [{ yAxis: 0 }]
+          } : undefined
         };
       });
 
       mainChart.setOption({
         backgroundColor: "transparent",
+        animation: false,
         tooltip: {
           trigger: "axis",
           backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155",
           textStyle: { color: "#e2e8f0", fontSize: 12 },
           valueFormatter: v => (v !== null && v !== undefined ? `${v > 0 ? "+" : ""}${Number(v).toFixed(2)}%` : "--")
         },
-        legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 12 } },
-        grid: { left: 52, right: 24, top: 38, bottom: 28 },
+        legend: { top: 0, data: legendNames, textStyle: { color: "#cbd5e1", fontSize: 12 } },
+        grid: { left: 54, right: 24, top: 38, bottom: 28 },
         xAxis: {
-          type: "category", data: times,
+          type: "category",
+          boundaryGap: false,
+          data: axisTimes,
           axisLine: { lineStyle: { color: "#334155" } },
-          axisLabel: { color: "#94a3b8" }
+          axisLabel: {
+            color: "#94a3b8",
+            interval: (idx, val) => MAJOR_TICKS.has(val),
+            formatter: v => (v === "11:30" ? "11:30/13:00" : v)
+          }
         },
         yAxis: {
           type: "value",
-          axisLabel: { color: "#94a3b8", formatter: v => `${v > 0 ? "+" : ""}${v}%` },
+          min: Number((rawMin - pad).toFixed(2)),
+          max: Number((rawMax + pad).toFixed(2)),
+          axisLabel: { color: "#94a3b8", formatter: v => `${v > 0 ? "+" : ""}${Number(v).toFixed(2)}%` },
           splitLine: { lineStyle: { color: "#1a2538" } }
         },
-        series: [
-          ...series,
-          {
-            name: "_zero", type: "line", silent: true, showSymbol: false, data: [],
-            markLine: {
-              silent: true, symbol: "none",
-              lineStyle: { type: "dashed", color: "#475569", width: 1 },
-              data: [{ yAxis: 0 }]
-            }
-          }
-        ]
+        series
       }, true);
     } else {
       const target = etfs.find(e => e.code === focusCode) || etfs[0];
-      document.getElementById("chart-focus-title").textContent = `${target.name} (${target.code}) · 1分钟分时`;
+      const axisTimes = buildFullDayAxis(target.times || []);
+      const pxMap = new Map((target.times || []).map((t, i) => [t, target.prices[i]]));
+      const vwapMap = new Map((target.times || []).map((t, i) => [t, target.vwaps[i]]));
+      const volMap = new Map((target.times || []).map((t, i) => [t, target.vols[i]]));
+
+      const alignedPx = axisTimes.map(t => (pxMap.has(t) ? pxMap.get(t) : null));
+      const alignedVwap = axisTimes.map(t => (vwapMap.has(t) ? vwapMap.get(t) : null));
+      const validCount = alignedPx.filter(v => v !== null).length;
+
+      document.getElementById("chart-focus-title").textContent =
+        `${target.name} (${target.code}) · ${target.data_source || "--"} (${target.bar_count || 0}根)`;
       document.getElementById("chart-stat-line").textContent =
         `现价 ${target.price} (${fmtPct(target.pct_chg)}) · VWAP ${target.vwap} (${fmtPct(target.vwap_dev)})`;
 
@@ -700,19 +758,36 @@
         };
       });
 
+      const volBars = axisTimes.map((t, idx) => {
+        const v = volMap.has(t) ? volMap.get(t) : null;
+        if (v === null) return null;
+        const curPx = alignedPx[idx];
+        const prevIdx = idx - 1;
+        const prevPx = prevIdx >= 0 ? alignedPx[prevIdx] : curPx;
+        const isDown = prevPx !== null && curPx !== null && curPx < prevPx;
+        return { value: v, itemStyle: { color: isDown ? "#10b981" : "#ef4444" } };
+      });
+
       mainChart.setOption({
         backgroundColor: "transparent",
+        animation: false,
         tooltip: {
           trigger: "axis",
           backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155",
           textStyle: { color: "#e2e8f0", fontSize: 12 }
         },
-        legend: { top: 0, textStyle: { color: "#cbd5e1" } },
-        grid: { left: 56, right: 24, top: 34, bottom: 24 },
+        legend: { top: 0, data: ["分时现价", "均价线(VWAP)"], textStyle: { color: "#cbd5e1" } },
+        grid: { left: 58, right: 24, top: 34, bottom: 24 },
         xAxis: {
-          type: "category", data: target.times,
+          type: "category",
+          boundaryGap: false,
+          data: axisTimes,
           axisLine: { lineStyle: { color: "#334155" } },
-          axisLabel: { color: "#94a3b8" }
+          axisLabel: {
+            color: "#94a3b8",
+            interval: (idx, val) => MAJOR_TICKS.has(val),
+            formatter: v => (v === "11:30" ? "11:30/13:00" : v)
+          }
         },
         yAxis: {
           type: "value", scale: true,
@@ -721,9 +796,12 @@
         },
         series: [
           {
-            name: "分时现价", type: "line", showSymbol: false,
+            name: "分时现价", type: "line",
+            showSymbol: validCount <= 3,
+            connectNulls: true,
             lineStyle: { width: 2.2, color: "#38bdf8" },
-            data: target.prices, markPoint: { data: markPoints },
+            itemStyle: { color: "#38bdf8" },
+            data: alignedPx, markPoint: { data: markPoints },
             markLine: {
               silent: true, symbol: "none",
               lineStyle: { type: "dashed", color: "#64748b" },
@@ -731,25 +809,33 @@
             }
           },
           {
-            name: "均价线(VWAP)", type: "line", showSymbol: false,
-            lineStyle: { width: 1.6, color: "#facc15" }, data: target.vwaps
+            name: "均价线(VWAP)", type: "line",
+            showSymbol: false,
+            connectNulls: true,
+            lineStyle: { width: 1.6, color: "#facc15" },
+            itemStyle: { color: "#facc15" },
+            data: alignedVwap
           }
         ]
       }, true);
 
       volChart.setOption({
         backgroundColor: "transparent",
-        grid: { left: 56, right: 24, top: 12, bottom: 22 },
+        animation: false,
+        grid: { left: 58, right: 24, top: 12, bottom: 22 },
         tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-        xAxis: { type: "category", data: target.times, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8" } },
+        xAxis: {
+          type: "category",
+          data: axisTimes,
+          axisLine: { lineStyle: { color: "#334155" } },
+          axisLabel: {
+            color: "#94a3b8",
+            interval: (idx, val) => MAJOR_TICKS.has(val),
+            formatter: v => (v === "11:30" ? "11:30/13:00" : v)
+          }
+        },
         yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8" }, splitLine: { lineStyle: { color: "#1a2538" } } },
-        series: [{
-          name: "分钟成交量", type: "bar",
-          data: target.vols.map((v, idx) => ({
-            value: v,
-            itemStyle: { color: (idx > 0 && target.prices[idx] < target.prices[idx - 1]) ? "#10b981" : "#ef4444" }
-          }))
-        }]
+        series: [{ name: "成交量", type: "bar", barMaxWidth: target.bar_mins >= 5 ? 6 : 2, data: volBars }]
       }, true);
     }
   }

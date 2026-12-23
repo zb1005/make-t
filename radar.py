@@ -1,16 +1,23 @@
 """
-A股 ETF 盘中纯高信号异动雷达后端引擎（极简去噪版）
+A股 ETF 盘中纯高信号异动雷达后端引擎（极简去噪 + 多源分时容错版）
 
 仅盯 4 类高辨识度、明显风险或机会的异动信号，彻底剔除低胜率震荡噪音：
   1. ⚡ 急拉 (SURGE_SPIKE)：3分钟/5分钟快速脉冲拉升 + 放量或显著偏离均价线（区分初段突破与远离均线冲顶）
   2. 🔻 急跌 (PLUNGE_DROP)：3分钟/5分钟放量急杀（严格区分“垂直下杀禁接飞刀”与“放量承接企稳机会”）
   3. ⚠️ 高位滞涨 (HIGH_STALL)：高位横盘5分钟以上不创新高 + 放量不涨或五档卖压沉重（明显派发风险）
   4. 🛡️ 冲高破均线 (VWAP_BREAKDOWN)：日内曾冲高走强后放量砸穿分时均价线（A股典型利好兑现转弱风险）
+
+分时数据源 4 层容错（带 3 分钟失败熔断，绝不拖慢 2 秒轮询，绝不缓存空数组）：
+  1. 腾讯分时 query (web.ifzq.gtimg.cn / ifzq.gtimg.cn) — 1 分钟
+  2. 腾讯分钟 K 线 mkline m1 (ifzq.gtimg.cn) — 1 分钟
+  3. 东方财富分时 trends2 (push2his.eastmoney.com) — 1 分钟
+  4. 新浪 5 分钟 K 线 (quotes.sina.cn) — 5 分钟（高稳兜底）
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections import deque
@@ -25,8 +32,13 @@ logger = logging.getLogger("radar")
 
 SCHEME = "https"
 QUOTE_HOST = "qt.gtimg.cn"
-MINUTE_HOST = "web.ifzq.gtimg.cn"
-REFERER_HOST = "gu.qq.com"
+TX_WEB_MINUTE_HOST = "web.ifzq.gtimg.cn"
+TX_IFZQ_HOST = "ifzq.gtimg.cn"
+EM_TRENDS_HOST = "push2his.eastmoney.com"
+SINA_CN_HOST = "quotes.sina.cn"
+REFERER_TX = "gu.qq.com"
+REFERER_EM = "quote.eastmoney.com"
+REFERER_SINA = "finance.sina.com.cn"
 
 DEFAULT_WATCHLIST = [
     {"code": "159558", "name": "半导体设备ETF"},
@@ -46,10 +58,15 @@ OVERSEAS_SYMBOLS = [
 
 # 内存缓存（支持前端 2 秒高频轮询，不打爆行情源）
 _QUOTE_CACHE: dict[str, tuple[float, dict]] = {}
-_MINUTE_CACHE: dict[str, tuple[float, list[dict]]] = {}
+# symbol -> (ts, bars, source_name, bar_mins, bar_date, err_hint)
+_MINUTE_CACHE: dict[str, tuple[float, list[dict], str, int, str, str]] = {}
 _OVERSEAS_CACHE: dict = {"ts": 0.0, "data": []}
-# 2秒级内存滚动 tick 缓冲，捕捉分钟内的极速拉砸
+# 2 秒级内存滚动 tick 缓冲，捕捉分钟内的极速拉砸
 _TICK_BUFFERS: dict[str, deque] = {}
+# 如果外部所有分时接口全部短暂异常，则按分钟累加实时快照作为最后兜底
+_FALLBACK_MIN_HISTORY: dict[str, dict[str, dict]] = {}
+# 分时源失败熔断时间表：source_key -> unix timestamp
+_BAD_SOURCE_UNTIL: dict[str, float] = {}
 
 
 def infer_market(code: str) -> str:
@@ -77,12 +94,19 @@ def _parse_qt_line(line: str) -> tuple[str, list[str]] | None:
     return key, body.split("~")
 
 
+def _fmt_iso_date_compact(s: str) -> str:
+    digits = "".join(ch for ch in str(s) if ch.isdigit())
+    if len(digits) >= 8:
+        return f"{digits[:4]}-{digits[4:6]}-{digits[6:8]}"
+    return ""
+
+
 async def fetch_quotes_batch(symbols: list[str]) -> dict[str, dict]:
     """一次异步请求批量拉取 A股ETF（含五档盘口）或外围指数实时快照。"""
     if not symbols:
         return {}
     url = f"{SCHEME}://{QUOTE_HOST}/q={','.join(symbols)}"
-    headers = {"Referer": f"{SCHEME}://{REFERER_HOST}/", "User-Agent": "Mozilla/5.0"}
+    headers = {"Referer": f"{SCHEME}://{REFERER_TX}/", "User-Agent": "Mozilla/5.0"}
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.get(url, headers=headers)
         resp.raise_for_status()
@@ -133,6 +157,7 @@ async def fetch_quotes_batch(symbols: list[str]) -> dict[str, dict]:
             "volume": _f(f[6]),
             "amount_yi": round(_f(f[37]) / 10000.0, 3) if len(f) > 37 else 0.0,
             "quote_time": f[30] if len(f) > 30 else "",
+            "quote_date": _fmt_iso_date_compact(f[30]) if len(f) > 30 else "",
             "bids": bids,
             "asks": asks,
             "imbalance": imbalance,
@@ -186,51 +211,32 @@ async def fetch_overseas_strip() -> dict:
     return {"items": items, "score": score, "regime": regime, "hint": hint}
 
 
-async def _fetch_single_minute_bars(client: httpx.AsyncClient, symbol: str) -> list[dict]:
-    """拉取单只ETF当日1分钟分时数据（15秒缓存）。"""
-    now_ts = time.time()
-    cached = _MINUTE_CACHE.get(symbol)
-    if cached and (now_ts - cached[0] < 15.0):
-        return cached[1]
-
-    url = f"{SCHEME}://{MINUTE_HOST}/appstock/app/minute/query"
-    headers = {"Referer": f"{SCHEME}://{REFERER_HOST}/", "User-Agent": "Mozilla/5.0"}
-    try:
-        resp = await client.get(url, params={"code": symbol}, headers=headers)
-        resp.raise_for_status()
-        payload = resp.json()
-        raw_list = (((payload.get("data") or {}).get(symbol) or {}).get("data") or {}).get("data") or []
-    except Exception as exc:
-        logger.warning("分时拉取失败 %s: %s", symbol, exc)
-        return cached[1] if cached else []
-
+def _build_cum_vwap_bars(raw_bars: list[dict], is_cum_vol: bool = False) -> list[dict]:
+    """统一归一化分钟序列，计算增量成交量与当日累计成交量加权均价(VWAP)。"""
     bars: list[dict] = []
     prev_cum_vol = 0.0
     cum_pv = 0.0
     cum_v = 0.0
 
-    for line in raw_list:
-        parts = str(line).strip().split()
-        if len(parts) < 3:
-            continue
-        hhmm_raw = parts[0]
-        if len(hhmm_raw) == 4:
-            hhmm = f"{hhmm_raw[:2]}:{hhmm_raw[2:]}"
-        else:
-            hhmm = hhmm_raw
-        px = _f(parts[1])
-        v_raw = _f(parts[2])
-        if px <= 0:
+    for item in raw_bars:
+        hhmm = str(item.get("time", "")).strip()
+        px = _f(item.get("price"))
+        typ = _f(item.get("typical"), px)
+        v_raw = _f(item.get("vol"))
+        preset_vwap = _f(item.get("vwap"))
+        if not hhmm or px <= 0:
             continue
 
-        # 腾讯分时成交量为当日累计值，差分化为每分钟增量成交量
-        inc_vol = max(0.0, v_raw - prev_cum_vol) if bars and v_raw >= prev_cum_vol else max(0.0, v_raw)
-        prev_cum_vol = v_raw
+        if is_cum_vol:
+            inc_vol = max(0.0, v_raw - prev_cum_vol) if bars and v_raw >= prev_cum_vol else max(0.0, v_raw)
+            prev_cum_vol = v_raw
+        else:
+            inc_vol = max(0.0, v_raw)
 
         w = inc_vol if inc_vol > 0 else 1.0
-        cum_pv += px * w
+        cum_pv += (typ if typ > 0 else px) * w
         cum_v += w
-        vwap = round(cum_pv / cum_v, 4)
+        vwap = round(preset_vwap, 4) if preset_vwap > 0 else round(cum_pv / cum_v, 4)
 
         bars.append({
             "time": hhmm,
@@ -238,9 +244,189 @@ async def _fetch_single_minute_bars(client: httpx.AsyncClient, symbol: str) -> l
             "vol": round(inc_vol, 1),
             "vwap": vwap,
         })
-
-    _MINUTE_CACHE[symbol] = (now_ts, bars)
     return bars
+
+
+def _extract_json_maybe_jsonp(text: str) -> dict | list:
+    s = text.strip()
+    if s.startswith("{") or s.startswith("["):
+        return json.loads(s)
+    l_obj = s.find("{")
+    r_obj = s.rfind("}")
+    if l_obj != -1 and r_obj > l_obj:
+        return json.loads(s[l_obj:r_obj + 1])
+    l_arr = s.find("[")
+    r_arr = s.rfind("]")
+    if l_arr != -1 and r_arr > l_arr:
+        return json.loads(s[l_arr:r_arr + 1])
+    raise ValueError("响应不是合法 JSON")
+
+
+async def _src_tx_minute_query(client: httpx.AsyncClient, host: str, symbol: str) -> tuple[list[dict], str]:
+    url = f"{SCHEME}://{host}/appstock/app/minute/query"
+    headers = {"Referer": f"{SCHEME}://{REFERER_TX}/", "User-Agent": "Mozilla/5.0"}
+    resp = await client.get(url, params={"code": symbol}, headers=headers, timeout=4.0)
+    resp.raise_for_status()
+    payload = _extract_json_maybe_jsonp(resp.text)
+    if not isinstance(payload, dict):
+        return [], ""
+    sym_node = ((payload.get("data") or {}).get(symbol) or {}).get("data") or {}
+    raw_list = sym_node.get("data") or []
+    bar_date = _fmt_iso_date_compact(sym_node.get("date", ""))
+    parsed = []
+    for line in raw_list:
+        parts = str(line).strip().split()
+        if len(parts) < 3:
+            continue
+        t_raw = parts[0]
+        hhmm = f"{t_raw[:2]}:{t_raw[2:4]}" if len(t_raw) >= 4 and ":" not in t_raw else t_raw[:5]
+        parsed.append({"time": hhmm, "price": _f(parts[1]), "vol": _f(parts[2])})
+    return _build_cum_vwap_bars(parsed, is_cum_vol=True), bar_date
+
+
+async def _src_tx_mkline_m1(client: httpx.AsyncClient, symbol: str) -> tuple[list[dict], str]:
+    url = f"{SCHEME}://{TX_IFZQ_HOST}/appstock/app/kline/mkline"
+    headers = {"Referer": f"{SCHEME}://{REFERER_TX}/", "User-Agent": "Mozilla/5.0"}
+    resp = await client.get(url, params={"param": f"{symbol},m1,,250"}, headers=headers, timeout=4.0)
+    resp.raise_for_status()
+    payload = _extract_json_maybe_jsonp(resp.text)
+    raw_bars = ((payload.get("data") or {}).get(symbol) or {}).get("m1") or [] if isinstance(payload, dict) else []
+    if not raw_bars:
+        return [], ""
+    dated = []
+    for b in raw_bars:
+        if not isinstance(b, (list, tuple)) or len(b) < 6:
+            continue
+        ts = str(b[0]).strip()
+        if len(ts) < 12:
+            continue
+        d_iso = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}"
+        hhmm = f"{ts[8:10]}:{ts[10:12]}"
+        o, c, h, l, v = _f(b[1]), _f(b[2]), _f(b[3]), _f(b[4]), _f(b[5])
+        if c > 0:
+            dated.append((d_iso, {"time": hhmm, "price": c, "typical": (h + l + c) / 3.0, "vol": v}))
+    if not dated:
+        return [], ""
+    latest_date = max(d for d, _ in dated)
+    day_items = [item for d, item in dated if d == latest_date]
+    return _build_cum_vwap_bars(day_items, is_cum_vol=False), latest_date
+
+
+async def _src_em_trends(client: httpx.AsyncClient, symbol: str) -> tuple[list[dict], str]:
+    code = symbol[2:]
+    secid = f"{'1' if symbol.startswith('sh') else '0'}.{code}"
+    url = f"{SCHEME}://{EM_TRENDS_HOST}/api/qt/stock/trends2/get"
+    params = {
+        "fields1": "f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13",
+        "fields2": "f51,f52,f53,f54,f55,f56,f57,f58",
+        "secid": secid,
+        "ndays": "1",
+    }
+    headers = {"Referer": f"{SCHEME}://{REFERER_EM}/", "User-Agent": "Mozilla/5.0"}
+    resp = await client.get(url, params=params, headers=headers, timeout=4.0)
+    resp.raise_for_status()
+    payload = resp.json()
+    trends = ((payload.get("data") or {}).get("trends")) or []
+    dated = []
+    for line in trends:
+        parts = str(line).split(",")
+        if len(parts) < 8:
+            continue
+        dt_str = parts[0].strip()
+        if len(dt_str) < 16:
+            continue
+        d_iso = dt_str[:10]
+        hhmm = dt_str[11:16]
+        c = _f(parts[2])
+        h = _f(parts[3])
+        l = _f(parts[4])
+        v = _f(parts[5])
+        avg = _f(parts[7])
+        if c > 0:
+            dated.append((d_iso, {"time": hhmm, "price": c, "typical": (h + l + c) / 3.0, "vol": v, "vwap": avg}))
+    if not dated:
+        return [], ""
+    latest_date = max(d for d, _ in dated)
+    day_items = [item for d, item in dated if d == latest_date]
+    return _build_cum_vwap_bars(day_items, is_cum_vol=False), latest_date
+
+
+async def _src_sina_5m(client: httpx.AsyncClient, symbol: str) -> tuple[list[dict], str]:
+    url = f"{SCHEME}://{SINA_CN_HOST}/cn/api/json_v2.php/CN_MarketDataService.getKLineData"
+    params = {"symbol": symbol, "scale": "5", "ma": "no", "datalen": "80"}
+    headers = {"Referer": f"{SCHEME}://{REFERER_SINA}/", "User-Agent": "Mozilla/5.0"}
+    resp = await client.get(url, params=params, headers=headers, timeout=5.0)
+    resp.raise_for_status()
+    raw = _extract_json_maybe_jsonp(resp.text)
+    if not isinstance(raw, list) or not raw:
+        return [], ""
+    dated = []
+    for item in raw:
+        dt_str = str(item.get("day", "")).strip()
+        if len(dt_str) < 16:
+            continue
+        d_iso = dt_str[:10]
+        hhmm = dt_str[11:16]
+        h, l, c, v = _f(item.get("high")), _f(item.get("low")), _f(item.get("close")), _f(item.get("volume"))
+        if c > 0:
+            dated.append((d_iso, {"time": hhmm, "price": c, "typical": (h + l + c) / 3.0, "vol": v}))
+    if not dated:
+        return [], ""
+    latest_date = max(d for d, _ in dated)
+    day_items = [item for d, item in dated if d == latest_date]
+    return _build_cum_vwap_bars(day_items, is_cum_vol=False), latest_date
+
+
+async def _fetch_single_minute_bars(
+    client: httpx.AsyncClient,
+    symbol: str,
+) -> tuple[list[dict], str, int, str, str]:
+    """
+    4 层多源容错拉取当日分时序列（带熔断保护）。
+    返回: (bars, source_name, bar_mins, bar_date, err_hint)
+    """
+    now_ts = time.time()
+    cached = _MINUTE_CACHE.get(symbol)
+    if cached:
+        age = now_ts - cached[0]
+        # 有真实数据时缓存 15 秒；全失败时仅短缓存 10 秒避免重复超时
+        if (len(cached[1]) >= 2 and age < 15.0) or (not cached[1] and age < 10.0):
+            return cached[1], cached[2], cached[3], cached[4], cached[5]
+
+    sources = [
+        ("tx_web_min", "腾讯1m", 1, lambda: _src_tx_minute_query(client, TX_WEB_MINUTE_HOST, symbol)),
+        ("tx_ifzq_min", "腾讯1m(备)", 1, lambda: _src_tx_minute_query(client, TX_IFZQ_HOST, symbol)),
+        ("tx_m1", "腾讯m1", 1, lambda: _src_tx_mkline_m1(client, symbol)),
+        ("em_trends", "东财1m", 1, lambda: _src_em_trends(client, symbol)),
+        ("sina_5m", "新浪5m", 5, lambda: _src_sina_5m(client, symbol)),
+    ]
+
+    errs: list[str] = []
+    for src_key, src_label, bar_mins, fn in sources:
+        if now_ts < _BAD_SOURCE_UNTIL.get(src_key, 0.0):
+            errs.append(f"{src_label}:熔断中")
+            continue
+        try:
+            bars, bar_date = await fn()
+            if len(bars) >= 2:
+                _MINUTE_CACHE[symbol] = (now_ts, bars, src_label, bar_mins, bar_date, "")
+                return bars, src_label, bar_mins, bar_date, ""
+            errs.append(f"{src_label}:返回空")
+            logger.warning("分时源 %s (%s) 返回条数不足: %d", src_label, symbol, len(bars))
+        except Exception as exc:
+            err_msg = f"{src_label}:{type(exc).__name__}"
+            errs.append(err_msg)
+            # 熔断 180 秒，避免在 2s 轮询里反复卡超时
+            _BAD_SOURCE_UNTIL[src_key] = now_ts + 180.0
+            logger.warning("分时源 %s (%s) 异常，已熔断 3 分钟: %s", src_label, symbol, exc)
+
+    # 若外部全部失败，回退到上一次有效缓存（即便稍旧）
+    if cached and len(cached[1]) >= 2:
+        return cached[1], f"{cached[2]}(缓存)", cached[3], cached[4], " / ".join(errs)
+
+    err_hint = " / ".join(errs)
+    _MINUTE_CACHE[symbol] = (now_ts, [], "仅实时快照", 1, "", err_hint)
+    return [], "仅实时快照", 1, "", err_hint
 
 
 def _detect_signals_for_etf(
@@ -248,23 +434,39 @@ def _detect_signals_for_etf(
     name: str,
     quote: dict,
     bars: list[dict],
+    source_name: str,
+    bar_mins: int,
+    bar_date: str,
+    err_hint: str,
     cfg: dict,
     overseas_regime: str,
 ) -> tuple[list[dict], dict]:
     """
-    对单只 ETF 当日 1 分钟分时序列（融合最新 2 秒实时价）执行严格高信号异动扫描。
-    返回: (今日异动信号列表, 实时盘面指标摘要)
+    对单只 ETF 当日分时序列（融合最新 2 秒实时价）执行严格高信号异动扫描。
+    自动适配 1 分钟与 5 分钟源的步长计算。
     """
     prev_close = quote["prev_close"] or (bars[0]["price"] if bars else quote["price"])
     if prev_close <= 0:
         return [], {}
 
-    # 融合最新实时价到最后一分钟，确保 2 秒级别响应
     merged = [dict(b) for b in bars]
     live_px = quote["price"]
-    now_hhmm = datetime.now(ZoneInfo(TZ_NAME)).strftime("%H:%M")
-    if live_px > 0:
-        if merged:
+    now_dt = datetime.now(ZoneInfo(TZ_NAME))
+    now_hhmm = now_dt.strftime("%H:%M")
+    today_iso = quote.get("quote_date") or now_dt.strftime("%Y-%m-%d")
+
+    # 如果所有外部历史分时源均失效，至少按分钟累加实时快照防止永远只有一个点
+    if not merged and live_px > 0:
+        hist_map = _FALLBACK_MIN_HISTORY.setdefault(f"{code}_{today_iso}", {})
+        if "09:30" <= now_hhmm <= "15:00" and not ("11:31" <= now_hhmm <= "12:59"):
+            hist_map[now_hhmm] = {"time": now_hhmm, "price": live_px, "vol": 0.0, "vwap": live_px}
+        elif not hist_map:
+            hist_map[now_hhmm] = {"time": now_hhmm, "price": live_px, "vol": 0.0, "vwap": live_px}
+        merged = [dict(hist_map[t]) for t in sorted(hist_map.keys())]
+    elif live_px > 0 and merged:
+        # 仅当分时日期与实时快照同一天（或未返回日期）时融合最新价
+        same_day = (not bar_date) or (bar_date == today_iso)
+        if same_day:
             last_b = merged[-1]
             if last_b["time"] == now_hhmm:
                 last_b["price"] = live_px
@@ -276,8 +478,6 @@ def _detect_signals_for_etf(
                         "vol": last_b["vol"],
                         "vwap": last_b["vwap"],
                     })
-        else:
-            merged.append({"time": now_hhmm, "price": live_px, "vol": 0.0, "vwap": live_px})
 
     if not merged:
         return [], {}
@@ -293,6 +493,15 @@ def _detect_signals_for_etf(
     stall_gain = float(cfg.get("stall_gain", 0.80))
     vol_mult = float(cfg.get("vol_mult", 1.8))
     cooldown_min = int(cfg.get("cooldown_min", 8))
+
+    # 按实际 bar_mins（1m 或 5m）自动换算窗口根数
+    b3 = max(1, round(3 / bar_mins))
+    b5 = max(1, round(5 / bar_mins))
+    b15 = max(3, round(15 / bar_mins))
+    age_stall_bars = max(1, round(5 / bar_mins))
+    age_stall_long_bars = max(2, round(10 / bar_mins))
+    min_start_bar = 4 if bar_mins == 1 else 1
+    min_stall_bar = max(2, round(10 / bar_mins))
 
     signals: list[dict] = []
     last_fired_idx: dict[str, int] = {}
@@ -318,20 +527,17 @@ def _detect_signals_for_etf(
         if vwap_dev > max_vwap_dev:
             max_vwap_dev = vwap_dev
 
-        # 开盘前 4 分钟集合竞价消化期不做误报
-        if i < 4 or t_str < "09:34":
+        if i < min_start_bar or t_str < "09:34":
             continue
 
-        # 3分钟、5分钟涨跌速度
-        p3 = merged[max(0, i - 3)]["price"]
-        p5 = merged[max(0, i - 5)]["price"]
+        p3 = merged[max(0, i - b3)]["price"]
+        p5 = merged[max(0, i - b5)]["price"]
         ret_3m = (px - p3) / p3 * 100.0 if p3 > 0 else 0.0
         ret_5m = (px - p5) / p5 * 100.0 if p5 > 0 else 0.0
 
-        # 相对近15分钟均量倍率
-        hist_slice = merged[max(0, i - 15):i]
+        hist_slice = merged[max(0, i - b15):i]
         avg_vol_15 = sum(x["vol"] for x in hist_slice) / len(hist_slice) if hist_slice else 0.0
-        recent_vol = max(vol, merged[i - 1]["vol"] if i > 0 else 0.0)
+        recent_vol = max(vol, merged[i - 1]["vol"] if (bar_mins == 1 and i > 0) else 0.0)
         v_ratio = round(recent_vol / avg_vol_15, 2) if avg_vol_15 > 0 else 1.0
 
         day_avg_vol = cum_vol_sum / (i + 1)
@@ -339,10 +545,12 @@ def _detect_signals_for_etf(
         imbalance = quote["imbalance"] if is_latest else 0.0
 
         def can_fire(sig_type: str) -> bool:
-            return (i - last_fired_idx.get(sig_type, -999)) >= cooldown_min
+            return (i - last_fired_idx.get(sig_type, -999)) * bar_mins >= cooldown_min
 
         # ---------- 信号 1：⚡ 急拉 (SURGE_SPIKE) ----------
-        is_surge_speed = (ret_3m >= surge_pct) or (ret_5m >= surge_pct * 1.35)
+        is_surge_speed = (ret_3m >= surge_pct) if bar_mins == 1 else (ret_5m >= surge_pct * 1.35)
+        if not is_surge_speed and bar_mins == 1:
+            is_surge_speed = (ret_5m >= surge_pct * 1.35)
         if is_surge_speed and (v_ratio >= vol_mult or vwap_dev >= 0.65) and can_fire("SURGE_SPIKE"):
             last_fired_idx["SURGE_SPIKE"] = i
             overextended = (vwap_dev >= 0.80) or (pct_chg >= 2.0) or (overseas_regime == "WEAK" and vwap_dev >= 0.50)
@@ -368,10 +576,11 @@ def _detect_signals_for_etf(
             })
 
         # ---------- 信号 2：🔻 急跌 (PLUNGE_DROP) ----------
-        is_drop_speed = (ret_3m <= -drop_pct) or (ret_5m <= -drop_pct * 1.35)
+        is_drop_speed = (ret_3m <= -drop_pct) if bar_mins == 1 else (ret_5m <= -drop_pct * 1.35)
+        if not is_drop_speed and bar_mins == 1:
+            is_drop_speed = (ret_5m <= -drop_pct * 1.35)
         if is_drop_speed and (v_ratio >= vol_mult or vwap_dev <= -0.60) and can_fire("PLUNGE_DROP"):
             last_fired_idx["PLUNGE_DROP"] = i
-            # 严格防接飞刀：判断是否止跌回勾或盘口有明显买盘承接
             recent_low_3 = min(merged[k]["price"] for k in range(max(0, i - 2), i + 1))
             rebound_bps = (px - recent_low_3) / recent_low_3 * 100.0 if recent_low_3 > 0 else 0.0
             has_support = (rebound_bps >= 0.15) or (is_latest and imbalance >= 20.0)
@@ -398,14 +607,15 @@ def _detect_signals_for_etf(
 
         # ---------- 信号 3：⚠️ 高位滞涨 (HIGH_STALL) ----------
         pullback_from_high = (running_high - px) / running_high * 100.0 if running_high > 0 else 0.0
-        high_age = i - running_high_idx
+        high_age_bars = i - running_high_idx
         in_high_zone = (pct_chg >= stall_gain or vwap_dev >= 0.55) and (pullback_from_high <= 0.45)
-        if in_high_zone and high_age >= 5 and i >= 10 and can_fire("HIGH_STALL"):
-            avg_vol_5 = sum(merged[k]["vol"] for k in range(i - 4, i + 1)) / 5.0
+        if in_high_zone and high_age_bars >= age_stall_bars and i >= min_stall_bar and can_fire("HIGH_STALL"):
+            w_slice = merged[max(0, i - b5 + 1):i + 1]
+            avg_vol_5 = sum(x["vol"] for x in w_slice) / len(w_slice)
             vol_churn = day_avg_vol > 0 and (avg_vol_5 >= day_avg_vol * 1.25)
             heavy_ask = is_latest and (imbalance <= -20.0)
             flat_or_fade = (ret_5m <= 0.12) and (px < running_high * 0.9992)
-            if flat_or_fade and (vol_churn or heavy_ask or high_age >= 10):
+            if flat_or_fade and (vol_churn or heavy_ask or high_age_bars >= age_stall_long_bars):
                 last_fired_idx["HIGH_STALL"] = i
                 extra = f" · 卖压委比 {imbalance:+.0f}%" if heavy_ask else (f" · 5m均量 {avg_vol_5 / max(day_avg_vol, 1):.1f}x" if vol_churn else "")
                 signals.append({
@@ -420,7 +630,7 @@ def _detect_signals_for_etf(
                     "pct_chg": round(pct_chg, 2),
                     "vwap_dev": round(vwap_dev, 2),
                     "action": "高位放量滞涨风险 · 建议先减0.5成落袋",
-                    "reason": f"已 {high_age} 分钟未创新高(回撤 {pullback_from_high:.2f}%) · 涨幅 {pct_chg:+.2f}%{extra}",
+                    "reason": f"已 {high_age_bars * bar_mins} 分钟未创新高(回撤 {pullback_from_high:.2f}%) · 涨幅 {pct_chg:+.2f}%{extra}",
                 })
 
         # ---------- 信号 4：🛡️ 冲高破均线 (VWAP_BREAKDOWN) ----------
@@ -447,10 +657,9 @@ def _detect_signals_for_etf(
     last = merged[-1]
     last_px = last["price"]
     last_vwap = last["vwap"] or last_px
-    p3_now = merged[max(0, len(merged) - 4)]["price"]
+    p3_now = merged[max(0, len(merged) - 1 - b3)]["price"]
     ret_3m_now = round((last_px - p3_now) / p3_now * 100.0, 2) if p3_now > 0 else 0.0
 
-    # 结合内存 tick 缓冲计算 60 秒极速变动
     ret_60s = 0.0
     if len(buf) >= 2:
         ref_px = buf[0][1]
@@ -461,17 +670,15 @@ def _detect_signals_for_etf(
         if ref_px > 0:
             ret_60s = round((last_px - ref_px) / ref_px * 100.0, 2)
 
-    recent_15 = merged[max(0, len(merged) - 16):-1]
+    recent_15 = merged[max(0, len(merged) - 1 - b15):-1]
     avg15 = sum(x["vol"] for x in recent_15) / len(recent_15) if recent_15 else 0.0
     vol_ratio_now = round(last["vol"] / avg15, 2) if avg15 > 0 else 1.0
 
-    # 判定当前 5 分钟内是否有活跃异动徽章
     active_badge = None
     if signals:
         latest_sig = signals[-1]
-        # 如果最新异动发生在最后 6 根 1 分钟 K 线内，标为当前活跃状态
         sig_idx = next((idx for idx in range(len(merged) - 1, -1, -1) if merged[idx]["time"] == latest_sig["time"]), -1)
-        if sig_idx >= len(merged) - 6:
+        if sig_idx >= 0 and (len(merged) - 1 - sig_idx) * bar_mins <= 6:
             active_badge = latest_sig
 
     pct_series = [round((b["price"] - prev_close) / prev_close * 100.0, 2) for b in merged]
@@ -492,11 +699,16 @@ def _detect_signals_for_etf(
         "ret_60s": ret_60s,
         "ret_3m": ret_3m_now,
         "vol_ratio": vol_ratio_now,
-        "high_age_min": len(merged) - 1 - running_high_idx,
+        "high_age_min": (len(merged) - 1 - running_high_idx) * bar_mins,
         "imbalance": quote["imbalance"],
         "bids": quote["bids"],
         "asks": quote["asks"],
         "active_signal": active_badge,
+        "data_source": source_name,
+        "bar_mins": bar_mins,
+        "bar_count": len(merged),
+        "bar_date": bar_date or today_iso,
+        "fetch_error": err_hint,
         "times": [b["time"] for b in merged],
         "prices": [b["price"] for b in merged],
         "vwaps": [b["vwap"] for b in merged],
@@ -531,7 +743,6 @@ async def build_radar_snapshot(
     now_dt = datetime.now(ZoneInfo(TZ_NAME))
     now_ts = time.time()
 
-    # 1.5 秒级实时盘口去重缓存
     cache_key = ",".join(symbols)
     cached_q = _QUOTE_CACHE.get(cache_key)
     if cached_q and (now_ts - cached_q[0] < 1.5):
@@ -540,8 +751,7 @@ async def build_radar_snapshot(
         quotes = await fetch_quotes_batch(symbols)
         _QUOTE_CACHE[cache_key] = (now_ts, quotes)
 
-    # 并发拉取外围上下文 + 全部自选 ETF 1 分钟分时
-    async with httpx.AsyncClient(timeout=6.0) as client:
+    async with httpx.AsyncClient(timeout=5.0) as client:
         minute_tasks = [_fetch_single_minute_bars(client, sym) for sym in symbols]
         overseas_task = fetch_overseas_strip()
         results = await asyncio.gather(overseas_task, *minute_tasks, return_exceptions=True)
@@ -549,7 +759,10 @@ async def build_radar_snapshot(
     overseas = results[0] if isinstance(results[0], dict) else {"items": [], "score": 0.0, "regime": "NEUTRAL", "hint": ""}
     minute_map = {}
     for sym, res in zip(symbols, results[1:]):
-        minute_map[sym] = res if isinstance(res, list) else []
+        if isinstance(res, tuple) and len(res) == 5:
+            minute_map[sym] = res
+        else:
+            minute_map[sym] = ([], "仅实时快照", 1, "", str(res))
 
     cfg = {
         "surge_pct": surge_pct,
@@ -562,17 +775,23 @@ async def build_radar_snapshot(
     default_name_map = {x["code"]: x["name"] for x in DEFAULT_WATCHLIST}
     etf_items = []
     all_signals = []
+    sources_used = set()
 
     for code, sym in zip(clean_codes, symbols):
         q = quotes.get(sym)
         if not q:
             continue
-        bars = minute_map.get(sym, [])
+        bars, src_label, bar_mins, bar_date, err_hint = minute_map.get(sym, ([], "仅实时快照", 1, "", ""))
+        sources_used.add(src_label)
         sigs, metrics = _detect_signals_for_etf(
             code=code,
             name=default_name_map.get(code, code),
             quote=q,
             bars=bars,
+            source_name=src_label,
+            bar_mins=bar_mins,
+            bar_date=bar_date,
+            err_hint=err_hint,
             cfg=cfg,
             overseas_regime=overseas.get("regime", "NEUTRAL"),
         )
@@ -580,10 +799,8 @@ async def build_radar_snapshot(
             etf_items.append(metrics)
             all_signals.extend(sigs)
 
-    # 警报流按时间倒序排列（最新异动置顶）
     all_signals.sort(key=lambda x: (x["time"], x["code"]), reverse=True)
 
-    # A股时段判定
     hhmm = now_dt.strftime("%H:%M")
     is_weekday = now_dt.weekday() < 5
     if not is_weekday or hhmm < "09:15" or hhmm > "15:02":
@@ -610,6 +827,7 @@ async def build_radar_snapshot(
         "date": now_dt.strftime("%Y-%m-%d"),
         "session": session,
         "overseas": overseas,
+        "minute_sources": sorted(sources_used),
         "etfs": etf_items,
         "signals": all_signals[:60],
     }
