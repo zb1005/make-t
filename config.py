@@ -1,6 +1,12 @@
+import sys
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+# PyInstaller 单文件/目录打包后，数据库固定留存在 .exe 同级目录，不落入临时解压目录
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent
+
 DB_PATH = BASE_DIR / "national_team.db"
 TZ_NAME = "Asia/Shanghai"
 

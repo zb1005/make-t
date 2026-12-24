@@ -34,7 +34,6 @@
       padding-bottom: 10px; border-bottom: 1px solid var(--border); margin-bottom: 10px;
     }
     .h-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .h-left h1 { font-size: 17px; font-weight: 700; letter-spacing: 0.3px; }
     .pill {
       display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
       font-size: 11px; font-weight: 600; background: rgba(56,189,248,0.14); color: var(--blue);
@@ -63,6 +62,7 @@
     button:hover { border-color: var(--blue); color: #fff; }
     button.active { background: rgba(56,189,248,0.2); border-color: var(--blue); color: var(--blue); }
     button.on { background: rgba(16,185,129,0.18); border-color: var(--green); color: var(--green); }
+    button.surge-only { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.65); color: #fca5a5; }
 
     /* 外围联动态势条 */
     .overseas-bar {
@@ -272,9 +272,10 @@
       <button id="btn-2s" class="active" onclick="setIntervalSec(2)">2秒</button>
       <button id="btn-5s" onclick="setIntervalSec(5)">5秒</button>
       <button id="btn-pause" onclick="setIntervalSec(0)">暂停</button>
-      <button id="btn-voice" class="on" onclick="toggleVoice()">语音播报: 开</button>
+      <button id="btn-sound" class="on" onclick="toggleSound()" title="总声音提醒开关（含急拉清脆三连升音+中文语音）">🔊 声音提醒: 开</button>
+      <button id="btn-sound-scope" onclick="toggleSoundScope()" title="切换仅急拉响铃或全部异动响铃">响铃: 全部异动</button>
       <button id="btn-notify" onclick="toggleNotify()">桌面通知: 关</button>
-      <button onclick="testAlert()">测试提醒</button>
+      <button onclick="testSurgeSound()">测试急拉声音</button>
       <button onclick="toggleCfg()">阈值设置</button>
     </div>
   </div>
@@ -388,7 +389,7 @@
       </div>
 
       <div class="legend-tip">
-        <span><strong style="color:#fca5a5;">⚡急拉</strong>：3m放量快拉（远离均线+MACD红柱缩头可减0.5成）</span>
+        <span><strong style="color:#fca5a5;">⚡急拉</strong>：3m放量快拉（三连升音提醒 · 远离均线+MACD红柱缩头可减0.5成）</span>
         <span><strong style="color:#6ee7b7;">🔻急跌</strong>：3m放量急杀（无承接禁抄底，绿柱缩脚+托单再试0.5成）</span>
         <span><strong style="color:#fcd34d;">⚠️高位滞涨</strong>：高位5m+不创新高且放量/卖压重</span>
         <span><strong style="color:#ddd6fe;">🛡️破均线</strong>：冲高后砸穿VWAP（防弱势阴跌）</span>
@@ -403,7 +404,7 @@
           <span class="sub-muted" id="sig-count">0 条</span>
         </div>
         <div class="alert-feed" id="alert-feed">
-          <div class="sub-muted" style="padding:16px 0; text-align:center;">当前无明显异动，保持耐心观望</div>
+          <div class="sub-muted" style="padding:18px 0; text-align:center;">当前无明显异动，保持耐心观望</div>
         </div>
       </div>
 
@@ -423,7 +424,6 @@
 <script>
   const API_BASE = window.location.origin;
 
-  // 桌面端窗口生命周期绑定（窗口关闭后自动干净回收本地服务）
   (function initDesktopLifecycle() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("desktop") === "1") {
@@ -447,19 +447,21 @@
   const STORAGE_KEY = "make_t_radar_watchlist_v1";
   const OVERLAY_KEY = "make_t_radar_overlay_v1";
   const IND_STORAGE_KEY = "make_t_radar_indicators_v1";
+  const SOUND_PREF_KEY = "make_t_radar_sound_pref_v1";
   const MAJOR_TICKS = new Set(["09:30", "10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"]);
   const IND_KEYS = ["vol", "macd", "rsi", "kdj", "vwapdev"];
 
   let watchlist = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || ["159558", "159530", "562500", "588000", "510300"];
   let overlaySet = new Set(JSON.parse(localStorage.getItem(OVERLAY_KEY) || "null") || ["159558", "159530", "562500"]);
   let activeIndicators = new Set(JSON.parse(localStorage.getItem(IND_STORAGE_KEY) || "null") || ["vol", "macd"]);
+  let soundPref = JSON.parse(localStorage.getItem(SOUND_PREF_KEY) || "null") || { on: true, scope: "all" };
   let focusCode = watchlist[0] || "159558";
   let chartMode = "multi";
   let refreshSec = 2;
   let pollTimer = null;
-  let voiceOn = true;
   let notifyOn = false;
   let lastSnapshot = null;
+  let sharedAudioCtx = null;
 
   let initialized = false;
   const seenSignalIds = new Set();
@@ -473,6 +475,130 @@
     vwapdev: echarts.init(document.getElementById("chart-vwapdev")),
   };
   echarts.connect([mainChart, ...Object.values(subCharts)]);
+
+  // 首次点击自动解锁浏览器 Web Audio 上下文，防止声音被自动播放策略拦截
+  function unlockAudio() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!sharedAudioCtx) sharedAudioCtx = new AC();
+      if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume();
+    } catch (e) {}
+  }
+  window.addEventListener("pointerdown", unlockAudio, { once: true });
+  window.addEventListener("keydown", unlockAudio, { once: true });
+
+  function saveState() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(watchlist));
+    localStorage.setItem(OVERLAY_KEY, JSON.stringify(Array.from(overlaySet)));
+    localStorage.setItem(IND_STORAGE_KEY, JSON.stringify(Array.from(activeIndicators)));
+    localStorage.setItem(SOUND_PREF_KEY, JSON.stringify(soundPref));
+  }
+
+  function syncSoundUI() {
+    const bOn = document.getElementById("btn-sound");
+    bOn.textContent = soundPref.on ? "🔊 声音提醒: 开" : "🔇 声音提醒: 关";
+    bOn.classList.toggle("on", !!soundPref.on);
+
+    const bScope = document.getElementById("btn-sound-scope");
+    const isSurgeOnly = soundPref.scope === "surge_only";
+    bScope.textContent = isSurgeOnly ? "⚡ 响铃: 仅急拉" : "响铃: 全部异动";
+    bScope.classList.toggle("surge-only", isSurgeOnly);
+    bScope.style.opacity = soundPref.on ? "1" : "0.45";
+  }
+
+  function toggleSound() {
+    unlockAudio();
+    soundPref.on = !soundPref.on;
+    saveState();
+    syncSoundUI();
+    if (soundPref.on) playTone("SURGE_SPIKE");
+  }
+
+  function toggleSoundScope() {
+    unlockAudio();
+    soundPref.scope = soundPref.scope === "surge_only" ? "all" : "surge_only";
+    saveState();
+    syncSoundUI();
+  }
+
+  function playTone(type) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!sharedAudioCtx) sharedAudioCtx = new AC();
+      if (sharedAudioCtx.state === "suspended") sharedAudioCtx.resume();
+      const ctx = sharedAudioCtx;
+      const t0 = ctx.currentTime;
+
+      const beep = (freq, startOffset, dur, wave = "sine", vol = 0.22) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(freq, t0 + startOffset);
+        gain.gain.setValueAtTime(0.001, t0 + startOffset);
+        gain.gain.linearRampToValueAtTime(vol, t0 + startOffset + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + startOffset + dur);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(t0 + startOffset);
+        osc.stop(t0 + startOffset + dur + 0.02);
+      };
+
+      if (type === "SURGE_SPIKE") {
+        // 急拉专属：清脆三连升音（A5 -> D6 -> G6），一眼听出是急拉
+        beep(880,  0.00, 0.12, "sine", 0.24);
+        beep(1175, 0.14, 0.12, "sine", 0.26);
+        beep(1568, 0.28, 0.22, "sine", 0.28);
+      } else {
+        // 急跌 / 滞涨 / 破均线：双下沉警示音
+        beep(640, 0.00, 0.14, "triangle", 0.22);
+        beep(440, 0.17, 0.20, "triangle", 0.22);
+      }
+    } catch (e) {}
+  }
+
+  function shouldRingForSignal(sig) {
+    if (!soundPref.on) return false;
+    if (soundPref.scope === "surge_only") return sig.type === "SURGE_SPIKE";
+    return true;
+  }
+
+  function triggerAudioAlert(sig) {
+    if (!shouldRingForSignal(sig)) return;
+    playTone(sig.type);
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const prefix = sig.type === "SURGE_SPIKE" ? "急拉提醒" : "异动注意";
+        const tagClean = sig.tag.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
+        const u = new SpeechSynthesisUtterance(`${prefix}，${sig.name}，${tagClean}，${sig.action}`);
+        u.lang = "zh-CN";
+        u.rate = 1.12;
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+  }
+
+  function testSurgeSound() {
+    unlockAudio();
+    const demo = {
+      code: focusCode, name: "机器人ETF易方达", time: new Date().toTimeString().slice(0, 5),
+      type: "SURGE_SPIKE", tag: "⚡急拉", price: 1.568, pct_chg: 3.15,
+      action: "远离均线急拉冲顶 · 建议反T先减0.5成",
+      reason: "测试急拉声音提醒：3m +0.92% · 量比 2.4x"
+    };
+    showToast(demo);
+    // 无论静音与否，点测试按钮都强制试听一遍当前急拉音
+    playTone("SURGE_SPIKE");
+    if ("speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(`急拉提醒，${demo.name}，${demo.action}`);
+        u.lang = "zh-CN"; u.rate = 1.12;
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+  }
 
   function calcEMA(arr, period) {
     if (!arr.length) return [];
@@ -556,12 +682,6 @@
     return slots.sort();
   }
 
-  function saveState() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(watchlist));
-    localStorage.setItem(OVERLAY_KEY, JSON.stringify(Array.from(overlaySet)));
-    localStorage.setItem(IND_STORAGE_KEY, JSON.stringify(Array.from(activeIndicators)));
-  }
-
   function syncIndicatorUI() {
     let visibleCount = 0;
     IND_KEYS.forEach(k => {
@@ -601,13 +721,6 @@
     scheduleNext();
   }
 
-  function toggleVoice() {
-    voiceOn = !voiceOn;
-    const b = document.getElementById("btn-voice");
-    b.textContent = `语音播报: ${voiceOn ? "开" : "关"}`;
-    b.classList.toggle("on", voiceOn);
-  }
-
   async function toggleNotify() {
     if (!("Notification" in window)) {
       alert("当前浏览器不支持桌面通知。");
@@ -626,37 +739,6 @@
     const b = document.getElementById("btn-notify");
     b.textContent = `桌面通知: ${notifyOn ? "开" : "关"}`;
     b.classList.toggle("on", notifyOn);
-  }
-
-  function playTone(type) {
-    try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain); gain.connect(ctx.destination);
-      const isRisk = (type === "HIGH_STALL" || type === "VWAP_BREAKDOWN" || type === "PLUNGE_DROP");
-      osc.type = isRisk ? "triangle" : "sine";
-      osc.frequency.setValueAtTime(isRisk ? 580 : 880, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(isRisk ? 420 : 1180, ctx.currentTime + 0.18);
-      gain.gain.setValueAtTime(0.18, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
-      osc.start(); osc.stop(ctx.currentTime + 0.26);
-    } catch (e) {}
-  }
-
-  function speakAlert(sig) {
-    if (!voiceOn) return;
-    playTone(sig.type);
-    if ("speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const tagClean = sig.tag.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "");
-        const u = new SpeechSynthesisUtterance(`注意，${sig.name}，${tagClean}，${sig.action}`);
-        u.lang = "zh-CN";
-        u.rate = 1.12;
-        window.speechSynthesis.speak(u);
-      } catch (e) {}
-    }
   }
 
   function showToast(sig) {
@@ -680,17 +762,6 @@
         body: `${sig.action}\n${sig.reason}`,
       });
     }
-  }
-
-  function testAlert() {
-    const demo = {
-      code: focusCode, name: "半导体设备ETF", time: new Date().toTimeString().slice(0, 5),
-      type: "HIGH_STALL", tag: "⚠️高位滞涨", price: 1.568, pct_chg: 1.85,
-      action: "高位放量滞涨风险 · 建议先减0.5成落袋",
-      reason: "测试提醒：已6分钟未创新高 · 卖压委比 -28%"
-    };
-    speakAlert(demo);
-    showToast(demo);
   }
 
   function addCode() {
@@ -769,7 +840,9 @@
         fresh.forEach(s => seenSignalIds.add(s.id));
         if (fresh.length) {
           fresh.slice(0, 3).forEach(s => showToast(s));
-          speakAlert(fresh[0]);
+          // 优先播报急拉信号
+          const targetSig = fresh.find(s => s.type === "SURGE_SPIKE") || fresh[0];
+          triggerAudioAlert(targetSig);
         }
       }
 
@@ -1328,6 +1401,7 @@
     Object.values(subCharts).forEach(c => c.resize());
   });
   document.addEventListener("DOMContentLoaded", () => {
+    syncSoundUI();
     syncIndicatorUI();
     fetchRadar(true);
   });

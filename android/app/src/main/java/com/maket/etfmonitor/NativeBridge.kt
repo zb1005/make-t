@@ -8,6 +8,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -33,7 +35,7 @@ import java.util.zip.GZIPInputStream
  * 原生能力桥接层：
  *  - 无跨域限制的异步原生 HTTP 抓取（支持 GBK / UTF-8 / Referer / Gzip，直接走手机 4G/5G/Wi-Fi 流量）
  *  - 本地 SQLite 永久持久化留存
- *  - 安卓原生中文 TTS 语音播报、系统通知栏提醒、震动与屏幕常亮控制
+ *  - 安卓原生提示音（急拉三连升音 / 风险双提示音）+ 中文 TTS 语音播报 + 系统通知栏提醒 + 震动 + 屏幕常亮
  */
 class NativeBridge(
     private val activity: Activity,
@@ -43,6 +45,7 @@ class NativeBridge(
 
     private val httpPool = Executors.newFixedThreadPool(6)
     private val dbPool = Executors.newSingleThreadExecutor()
+    private val soundPool = Executors.newSingleThreadExecutor()
     private val notifyIdSeq = AtomicInteger(1000)
 
     @Volatile
@@ -184,6 +187,37 @@ class NativeBridge(
         }
     }
 
+    /**
+     * 原生蜂鸣提示音（不依赖 TTS 引擎或 WebView 自动播放权限，保证急拉必响）
+     * kind: "SURGE" (急拉三连清脆升音) / "RISK" (急跌/滞涨/破均线双提示音)
+     */
+    @JavascriptInterface
+    fun playAlertTone(kind: String) {
+        soundPool.execute {
+            var tg: ToneGenerator? = null
+            try {
+                tg = ToneGenerator(AudioManager.STREAM_MUSIC, 95)
+                if (kind.equals("SURGE", ignoreCase = true)) {
+                    tg.startTone(ToneGenerator.TONE_DTMF_7, 110)
+                    Thread.sleep(150)
+                    tg.startTone(ToneGenerator.TONE_DTMF_9, 110)
+                    Thread.sleep(150)
+                    tg.startTone(ToneGenerator.TONE_PROP_ACK, 200)
+                    Thread.sleep(240)
+                } else {
+                    tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 220)
+                    Thread.sleep(260)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    tg?.release()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
     @JavascriptInterface
     fun speak(text: String) {
         if (text.isBlank()) return
@@ -266,6 +300,7 @@ class NativeBridge(
         } catch (_: Throwable) {
         }
         httpPool.shutdownNow()
+        soundPool.shutdownNow()
         dbPool.shutdown()
     }
 
