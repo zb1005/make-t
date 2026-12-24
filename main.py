@@ -2,11 +2,11 @@ import logging
 import threading
 import time
 from contextlib import asynccontextmanager
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
 from fastapi import BackgroundTasks, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -16,12 +16,9 @@ from analytics import audit_data_quality, build_history_payload, build_intraday_
 from config import BASE_DIR, INDEX_POOL, TZ_NAME
 from database import init_db
 from fetcher import (
-    ensure_meta_tables,
     fetch_intraday_snapshot,
     get_memory_index_rows,
-    get_sync_state,
-    load_last_intraday_snapshot,
-    run_auto_sync_pipeline,
+    run_smart_auto_sync,
 )
 from radar import build_radar_snapshot
 
@@ -34,93 +31,76 @@ _sync_mutex = threading.Lock()
 _sync_state = {
     "running": False,
     "task_type": None,
-    "stage": "idle",
-    "progress_pct": 0,
-    "message": "就绪",
+    "stage": "",
+    "progress_pct": 100,
+    "last_started_ts": 0.0,
     "last_completed_at": "",
-    "last_attempt_ts": 0.0,
     "last_result": None,
-    "last_error": "",
 }
 
 
-def _update_progress(pct: int, stage: str, msg: str) -> None:
-    _sync_state["progress_pct"] = int(pct)
-    _sync_state["stage"] = stage
-    _sync_state["message"] = msg
-
-
-def _execute_auto_sync(trigger: str = "auto", days: int = 730) -> None:
-    """单实例并发锁保护的全自动增量留存流水线（不会重复并发抓取）。"""
-    with _sync_mutex:
-        if _sync_state["running"]:
-            return
-        _sync_state["running"] = True
-        _sync_state["task_type"] = trigger
-        _sync_state["stage"] = "starting"
-        _sync_state["progress_pct"] = 2
-        _sync_state["message"] = "正在启动自动数据校验与增量同步..."
-        _sync_state["last_attempt_ts"] = time.time()
-        _sync_state["last_error"] = ""
+def _execute_auto_sync(reason: str = "auto", days: int = 730) -> None:
+    """后台统一全自动同步任务：增量拉取、缺口自愈、全部留存至 SQLite。"""
+    def _on_progress(stage: str, pct: int):
+        _sync_state["stage"] = stage
+        _sync_state["progress_pct"] = pct
 
     try:
-        logger.info("自动同步启动 (trigger=%s, days=%d)", trigger, days)
-        result = run_auto_sync_pipeline(days=days, progress_cb=_update_progress)
+        logger.info("自动数据管家启动 (reason=%s)...", reason)
+        result = run_smart_auto_sync(days=days, progress_cb=_on_progress)
         _sync_state["last_result"] = result
         _sync_state["last_completed_at"] = result.get("synced_at", "")
-        _sync_state["stage"] = "done"
-        _sync_state["progress_pct"] = 100
-        _sync_state["message"] = "本地数据已自动更新并留存"
-        logger.info("自动同步完成: %s", result)
+        logger.info("自动数据管家完成 (reason=%s): %s", reason, result)
     except Exception as exc:
-        logger.exception("自动同步异常 (%s): %s", trigger, exc)
-        _sync_state["last_error"] = str(exc)
+        logger.exception("自动数据管家异常 (reason=%s): %s", reason, exc)
         _sync_state["last_result"] = {"status": "error", "error": str(exc)}
-        _sync_state["stage"] = "error"
-        _sync_state["message"] = f"自动更新遇到波动：{exc}"
+        _sync_state["stage"] = "同步遇到短暂网络异常，稍后自动重试"
     finally:
         with _sync_mutex:
             _sync_state["running"] = False
 
 
-def _trigger_auto_sync_async(trigger: str = "auto", cooldown_sec: int = 600, force: bool = False) -> bool:
-    """非阻塞触发后台全自动补齐/增量更新（带防抖冷却，避免重复请求外部接口）。"""
-    if _sync_state["running"]:
-        return False
-    if not force and (time.time() - _sync_state["last_attempt_ts"] < cooldown_sec):
-        return False
-    threading.Thread(target=_execute_auto_sync, args=(trigger, 730), daemon=True).start()
+def trigger_auto_sync_async(reason: str = "auto", days: int = 730, min_cooldown_sec: float = 0.0) -> bool:
+    """线程安全地异步拉起自动同步（防重复并发与高频触发）。"""
+    with _sync_mutex:
+        now_ts = time.time()
+        if _sync_state["running"]:
+            return False
+        if min_cooldown_sec > 0 and (now_ts - _sync_state["last_started_ts"] < min_cooldown_sec):
+            return False
+        _sync_state["running"] = True
+        _sync_state["task_type"] = reason
+        _sync_state["stage"] = "正在检查本地历史数据..."
+        _sync_state["progress_pct"] = 2
+        _sync_state["last_started_ts"] = now_ts
+
+    t = threading.Thread(target=_execute_auto_sync, args=(reason, days), daemon=True)
+    t.start()
     return True
 
 
-def _scheduled_auto_job() -> None:
-    _trigger_auto_sync_async(trigger="schedule", cooldown_sec=60, force=True)
-
-
-def _scheduled_gentle_catchup() -> None:
-    """后台静默补漏：若电脑此前休眠错过定时任务，每 30 分钟轻检查一次增量。"""
-    _trigger_auto_sync_async(trigger="catchup", cooldown_sec=1500, force=False)
+def _scheduled_sync_job():
+    trigger_auto_sync_async(reason="scheduled", days=730, min_cooldown_sec=300.0)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    ensure_meta_tables()
-    _sync_state["last_completed_at"] = get_sync_state("last_auto_sync_at", "")
-    # 启动即全自动执行：清理脏值 -> 校验/补齐三大指数 -> ETF K线增量 -> SSE补洞 -> SZSE快照+季报锚点
-    _trigger_auto_sync_async(trigger="startup", cooldown_sec=0, force=True)
-    # 自动定时任务：开盘前查漏补缺 + 收盘后 K 线/指数 + 晚间份额披露 + 每 30 分钟休眠恢复轻巡检
-    scheduler.add_job(_scheduled_auto_job, CronTrigger(day_of_week="mon-fri", hour=8, minute=40))
-    scheduler.add_job(_scheduled_auto_job, CronTrigger(day_of_week="mon-fri", hour=15, minute=15))
-    scheduler.add_job(_scheduled_auto_job, CronTrigger(day_of_week="mon-fri", hour=19, minute=30))
-    scheduler.add_job(_scheduled_gentle_catchup, IntervalTrigger(minutes=30))
+    # 服务启动即自动检查、补齐缺失数据并留存本地（零用户手动操作）
+    trigger_auto_sync_async(reason="startup", days=730, min_cooldown_sec=0.0)
+
+    # 工作日全自动定时留存：早盘前查漏 + 收盘后留存日线/快照 + 晚间留存上交所份额 + 晚间兜底
+    scheduler.add_job(_scheduled_sync_job, CronTrigger(day_of_week="mon-fri", hour=8, minute=45))
+    scheduler.add_job(_scheduled_sync_job, CronTrigger(day_of_week="mon-fri", hour=15, minute=15))
+    scheduler.add_job(_scheduled_sync_job, CronTrigger(day_of_week="mon-fri", hour=19, minute=35))
+    scheduler.add_job(_scheduled_sync_job, CronTrigger(day_of_week="mon-fri", hour=21, minute=15))
     scheduler.start()
-    logger.info("FastAPI 本地监控服务启动，全自动持久化留存调度已就绪。")
+    logger.info("FastAPI 本地监控服务启动，全自动后台数据同步与定时留存已开启。")
     yield
     scheduler.shutdown()
 
 
-app = FastAPI(title="A股国家队ETF实时监控与盘中异动雷达", lifespan=lifespan)
+app = FastAPI(title="A股国家队ETF持仓水位与盘中异动雷达", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -139,7 +119,7 @@ def serve_frontend():
     index_file = static_dir / "index.html"
     if index_file.exists():
         return FileResponse(index_file)
-    return {"message": "未找到 static/index.html，请确认前端文件已就位"}
+    return {"message": "未找到 static/index.html"}
 
 
 @app.get("/radar")
@@ -176,13 +156,7 @@ async def api_intraday():
     if _intraday_cache["data"] and (now_ts - _intraday_cache["ts"] < 5.0):
         return _intraday_cache["data"]
 
-    try:
-        snapshot = await fetch_intraday_snapshot()
-    except Exception as exc:
-        logger.warning("实时快照抓取失败，回退至本地已留存快照: %s", exc)
-        snapshot = load_last_intraday_snapshot()
-        if not snapshot:
-            raise
+    snapshot = await fetch_intraday_snapshot()
     result = build_intraday_analysis(snapshot)
     _intraday_cache["ts"] = now_ts
     _intraday_cache["data"] = result
@@ -199,52 +173,44 @@ def api_history(
     range_key: str = Query("2y", pattern="^(6m|1y|2y|all)$"),
     code: str = Query("ALL"),
 ):
-    """历史走势接口：直接读取本地 SQLite 已留存数据；如检测到缺失则后台静默自动补齐，绝不阻塞页面。"""
+    """返回本地 SQLite 留存的历史走势；如发现关键数据为空或缺失指数，自动触发后台静默补齐。"""
     payload = build_history_payload(
         range_key=range_key,
         focus_code=code,
         fallback_rows=get_memory_index_rows(),
     )
-    if payload.get("empty") or len(payload.get("indices", {})) < len(INDEX_POOL):
-        _trigger_auto_sync_async(trigger="auto_heal", cooldown_sec=300, force=False)
-    payload["sync_state"] = {
-        "running": _sync_state["running"],
-        "stage": _sync_state["stage"],
-        "progress_pct": _sync_state["progress_pct"],
-        "message": _sync_state["message"],
-        "last_completed_at": _sync_state["last_completed_at"] or get_sync_state("last_auto_sync_at", ""),
-        "last_error": _sync_state["last_error"],
-    }
+    need_heal = payload.get("empty") or len(payload.get("indices", {})) < len(INDEX_POOL)
+    if need_heal:
+        trigger_auto_sync_async(reason="auto_heal", days=730, min_cooldown_sec=180.0)
+
+    payload["sync_running"] = _sync_state["running"]
+    payload["sync_stage"] = _sync_state["stage"]
+    payload["sync_progress_pct"] = _sync_state["progress_pct"]
     return payload
-
-
-@app.post("/api/sync/indices")
-def api_sync_indices(days: int = 1100):
-    started = _trigger_auto_sync_async(trigger="manual_check", cooldown_sec=0, force=True)
-    return {"status": "started" if started else "already_running", "message": "已转交后台自动增量检查"}
-
-
-@app.post("/api/sync/repair-etfs")
-def api_sync_repair_etfs(background_tasks: BackgroundTasks, days: int = 730):
-    started = _trigger_auto_sync_async(trigger="manual_check", cooldown_sec=0, force=True)
-    return {"status": "started" if started else "already_running", "message": "后台自动体检与补齐中"}
-
-
-@app.post("/api/sync/daily")
-def api_sync_daily(background_tasks: BackgroundTasks):
-    started = _trigger_auto_sync_async(trigger="manual_check", cooldown_sec=0, force=True)
-    return {"status": "started" if started else "already_running", "message": "后台自动增量同步中"}
-
-
-@app.post("/api/sync/backfill")
-def api_sync_backfill(background_tasks: BackgroundTasks, days: int = 730):
-    started = _trigger_auto_sync_async(trigger="manual_check", cooldown_sec=0, force=True)
-    return {"status": "started" if started else "already_running", "message": "后台自动校验回填中"}
 
 
 @app.get("/api/sync/status")
 def api_sync_status():
     return {
-        **_sync_state,
-        "last_completed_at": _sync_state["last_completed_at"] or get_sync_state("last_auto_sync_at", ""),
+        "running": _sync_state["running"],
+        "task_type": _sync_state["task_type"],
+        "stage": _sync_state["stage"],
+        "progress_pct": _sync_state["progress_pct"],
+        "last_completed_at": _sync_state["last_completed_at"],
+        "last_result": _sync_state["last_result"],
+    }
+
+
+# 保留后端 API 供脚本或高级调试调用，前端无需展示手动运维按钮
+@app.post("/api/sync/auto")
+@app.post("/api/sync/repair-etfs")
+@app.post("/api/sync/daily")
+@app.post("/api/sync/backfill")
+@app.post("/api/sync/indices")
+def api_sync_trigger(background_tasks: BackgroundTasks, days: int = 730):
+    started = trigger_auto_sync_async(reason="manual_api", days=days, min_cooldown_sec=0.0)
+    return {
+        "status": "started" if started else "already_running",
+        "stage": _sync_state["stage"],
+        "progress_pct": _sync_state["progress_pct"],
     }

@@ -18,30 +18,29 @@ INDEX_SYMBOLS = ["sh000300", "sz399006", "sh000688"]
 DAILY_SOURCE_TAGS = {"sse_daily", "szse_daily", "tushare_daily", "szse_snapshot", "legacy_unknown"}
 
 
-def _trading_progress_ratio(now: datetime) -> tuple[float, bool, bool, bool]:
+def _trading_progress_ratio(now: datetime) -> tuple[float, bool, bool]:
     """
-    计算 A 股当日已交易时间占比 (0.04 ~ 1.0)。
-    返回: (progress, is_trading, is_tail_session, is_pre_open_auction)
+    计算 A 股当日已交易时间占比 (0.04 ~ 1.0)，并返回 (progress, is_trading, is_tail_session)。
+    A 股交易时段：09:30-11:30 (120分钟) + 13:00-15:00 (120分钟) = 240分钟。
     """
     t = now.time()
     if now.weekday() >= 5:
-        return 1.0, False, False, False
+        return 1.0, False, False
 
-    if dt_time(9, 15) <= t < dt_time(9, 30):
-        return 1.0, False, False, True
     if dt_time(9, 30) <= t <= dt_time(11, 30):
         elapsed = (t.hour - 9) * 60 + (t.minute - 30) + t.second / 60.0
-        return max(elapsed / 240.0, 5.0 / 240.0), True, False, False
+        return max(elapsed / 240.0, 10.0 / 240.0), True, False
     if dt_time(11, 30) < t < dt_time(13, 0):
-        return 0.5, False, False, False
+        return 0.5, False, False
     if dt_time(13, 0) <= t <= dt_time(15, 0):
         elapsed = 120.0 + (t.hour - 13) * 60 + t.minute + t.second / 60.0
         is_tail = t >= dt_time(14, 30)
-        return min(elapsed / 240.0, 1.0), True, is_tail, False
-    return 1.0, False, False, False
+        return min(elapsed / 240.0, 1.0), True, is_tail
+    return 1.0, False, False
 
 
-def _load_source_df(lookback_days: int) -> pd.DataFrame:
+def _load_source_df(since_iso: str) -> pd.DataFrame:
+    """安全读取 etf_share_source 元数据侧表；表不存在时返回空表。"""
     try:
         with get_conn() as conn:
             exists = conn.execute(
@@ -50,12 +49,9 @@ def _load_source_df(lookback_days: int) -> pd.DataFrame:
             if not exists:
                 return pd.DataFrame(columns=["trade_date", "code", "source"])
             return pd.read_sql_query(
-                f"""
-                SELECT trade_date, code, source
-                FROM etf_share_source
-                WHERE trade_date >= date('now', '-{lookback_days} days')
-                """,
+                "SELECT trade_date, code, source FROM etf_share_source WHERE trade_date >= ?",
                 conn,
+                params=(since_iso,),
             )
     except Exception:
         return pd.DataFrame(columns=["trade_date", "code", "source"])
@@ -69,15 +65,16 @@ def _compute_code_dq(
     source_map: dict[str, str],
     kline_count: int,
 ) -> dict:
+    """计算单只 ETF 的数据完整性与来源评级。"""
     total_days = len(ref_dates)
-    ref_start = ref_dates[0][:10] if ref_dates else ""
-    ref_end = ref_dates[-1][:10] if ref_dates else ""
+    ref_start = ref_dates[0] if ref_dates else ""
+    ref_end = ref_dates[-1] if ref_dates else ""
     ref_span = (
         (datetime.strptime(ref_end, "%Y-%m-%d") - datetime.strptime(ref_start, "%Y-%m-%d")).days
         if (ref_start and ref_end) else 0
     )
 
-    s_dates = sorted({str(d)[:10] for d in share_dates if d})
+    s_dates = sorted(set(share_dates))
     share_cnt = len(s_dates)
     q_cnt = sum(1 for d in s_dates if source_map.get(d) == "em_quarterly_anchor")
     daily_dates = [d for d in s_dates if source_map.get(d, "legacy_unknown") in DAILY_SOURCE_TAGS]
@@ -89,7 +86,7 @@ def _compute_code_dq(
             "name": meta["name"],
             "market": meta["market"],
             "status": "MISSING",
-            "label": "缺失份额",
+            "label": "同步中",
             "share_days": 0,
             "daily_days": 0,
             "quarterly_anchors": 0,
@@ -120,18 +117,18 @@ def _compute_code_dq(
 
     if daily_cnt >= 15 and daily_span_ratio >= 0.65:
         if max_gap <= 20:
-            status, label = "COMPLETE", f"完整 ({daily_cnt}点)"
+            status, label = "COMPLETE", f"日频完整 ({daily_cnt}日)"
         else:
-            status, label = "PARTIAL", f"缺口 ({max_gap}天)"
+            status, label = "PARTIAL", f"日频 ({daily_cnt}日)"
         include_all = True
     elif q_cnt >= 2:
-        status, label = "QUARTERLY_PLUS_DAILY", f"季报{q_cnt}期+日快照{daily_cnt}日"
+        status, label = "QUARTERLY_PLUS_DAILY", f"季报{q_cnt}期+快照{daily_cnt}日"
         include_all = False
     elif daily_cnt >= 1:
-        status, label = "SNAPSHOT_ONLY", f"仅{daily_cnt}日快照"
+        status, label = "SNAPSHOT_ONLY", f"已留存{daily_cnt}日快照"
         include_all = False
     else:
-        status, label = "MISSING", "缺失份额"
+        status, label = "MISSING", "同步中"
         include_all = False
 
     return {
@@ -154,34 +151,40 @@ def _compute_code_dq(
 
 
 def audit_data_quality(range_key: str = "2y") -> dict:
-    days_map = {"6m": 185, "1y": 370, "2y": 740, "all": 3650}
-    lookback = days_map.get(range_key, 740)
+    """体检 9 只 ETF 的份额完整度、K 线完整度与数据源构成。"""
+    days_map = {"6m": 185, "1y": 366, "2y": 732, "all": 3650}
+    lookback = days_map.get(range_key, 732)
+    since_iso = (datetime.now(ZoneInfo(TZ_NAME)) - timedelta(days=lookback)).strftime("%Y-%m-%d")
 
     with get_conn() as conn:
         etf_df = pd.read_sql_query(
-            f"""
+            """
             SELECT trade_date, code, shares_yi, close_price
             FROM etf_daily
-            WHERE trade_date >= date('now', '-{lookback} days')
+            WHERE trade_date >= ?
             ORDER BY trade_date ASC
             """,
             conn,
+            params=(since_iso,),
         )
         idx_dates_df = pd.read_sql_query(
-            f"""
+            """
             SELECT DISTINCT trade_date
             FROM index_daily
-            WHERE trade_date >= date('now', '-{lookback} days')
+            WHERE trade_date >= ?
             ORDER BY trade_date ASC
             """,
             conn,
+            params=(since_iso,),
         )
 
-    src_df = _load_source_df(lookback)
+    src_df = _load_source_df(since_iso)
     src_by_code: dict[str, dict[str, str]] = {}
     if not src_df.empty:
         for _, r in src_df.iterrows():
-            src_by_code.setdefault(str(r["code"]).zfill(6), {})[str(r["trade_date"])[:10]] = str(r["source"])
+            c = str(r["code"]).zfill(6)
+            d = str(r["trade_date"])[:10]
+            src_by_code.setdefault(c, {})[d] = str(r["source"])
 
     if not idx_dates_df.empty:
         ref_dates = [str(d)[:10] for d in idx_dates_df["trade_date"].tolist()]
@@ -198,10 +201,7 @@ def audit_data_quality(range_key: str = "2y") -> dict:
             [str(d)[:10] for d in sub.loc[sub["shares_yi"].notna() & (sub["shares_yi"] > 0), "trade_date"].tolist()]
             if not sub.empty else []
         )
-        kline_cnt = (
-            int((sub["close_price"].notna() & (sub["close_price"] > 0)).sum())
-            if not sub.empty else 0
-        )
+        kline_cnt = int((sub["close_price"].notna() & (sub["close_price"] > 0)).sum()) if not sub.empty else 0
         items.append(_compute_code_dq(code, meta, ref_dates, share_dates, src_by_code.get(code, {}), kline_cnt))
 
     complete_cnt = sum(1 for x in items if x["status"] == "COMPLETE")
@@ -217,8 +217,9 @@ def audit_data_quality(range_key: str = "2y") -> dict:
 
 
 def build_intraday_analysis(snapshot: dict) -> dict:
+    """结合 SQLite 20日均额基准与份额完整度体检，生成盘中实时雷达数据。"""
     now = datetime.now(ZoneInfo(TZ_NAME))
-    progress, is_trading, is_tail, is_pre_open = _trading_progress_ratio(now)
+    progress, is_trading, is_tail = _trading_progress_ratio(now)
     avg_20d = get_avg_amount_20d()
     latest_shares = get_latest_shares_map()
     dq_report = audit_data_quality("2y")
@@ -235,10 +236,10 @@ def build_intraday_analysis(snapshot: dict) -> dict:
         q = snapshot["etfs"].get(code, {})
         amt_yi = q.get("amount_yi", 0.0)
         avg_amt = avg_20d.get(code, 0.0)
-        projected_yi = round(amt_yi / progress, 3) if (progress > 0 and not is_pre_open) else amt_yi
-        surge_ratio = round(projected_yi / avg_amt, 2) if (avg_amt > 0 and not is_pre_open) else None
+        projected_yi = round(amt_yi / progress, 3) if progress > 0 else amt_yi
+        surge_ratio = round(projected_yi / avg_amt, 2) if avg_amt > 0 else 1.0
 
-        is_surge = bool(surge_ratio is not None and surge_ratio >= INTRADAY_SURGE_RATIO)
+        is_surge = surge_ratio >= INTRADAY_SURGE_RATIO
         if is_surge:
             surge_count += 1
 
@@ -262,7 +263,7 @@ def build_intraday_analysis(snapshot: dict) -> dict:
             "amount_yi": amt_yi,
             "projected_amount_yi": projected_yi,
             "avg_20d_amount_yi": avg_amt,
-            "surge_ratio": surge_ratio if surge_ratio is not None else 0.0,
+            "surge_ratio": surge_ratio,
             "is_surge": is_surge,
             "latest_shares_yi": last_share,
             "est_huijin_pct": est_ratio,
@@ -273,28 +274,22 @@ def build_intraday_analysis(snapshot: dict) -> dict:
             "include_in_all_daily": dq.get("include_in_all_daily", True),
         })
 
-    if is_pre_open:
-        agg_ratio = None
-        alert_level = "NORMAL"
-        alert_msg = "盘前集合竞价观察中（09:30 开盘后自动计算折算全天放量倍率）"
+    agg_ratio = round(total_projected_amt / total_avg_20d, 2) if total_avg_20d > 0 else 1.0
+    if surge_count >= 5 and agg_ratio >= 2.0:
+        alert_level = "STRONG_SUPPORT" if is_tail else "HIGH_SURGE"
+        alert_msg = f"检测到 {surge_count}/9 只核心宽基同步大幅放量（整体 {agg_ratio}x），高度疑似大资金/国家队护盘介入"
+    elif surge_count >= 3 or agg_ratio >= 1.5:
+        alert_level = "WATCH"
+        alert_msg = f"{surge_count}/9 只核心宽基出现放量异动（整体 {agg_ratio}x），建议重点观察尾盘承接力度"
     else:
-        agg_ratio = round(total_projected_amt / total_avg_20d, 2) if total_avg_20d > 0 else 1.0
-        if surge_count >= 5 and agg_ratio >= 2.0:
-            alert_level = "STRONG_SUPPORT" if is_tail else "HIGH_SURGE"
-            alert_msg = f"检测到 {surge_count}/9 只核心宽基同步大幅放量（整体 {agg_ratio}x），高度疑似大资金/国家队护盘介入"
-        elif surge_count >= 3 or agg_ratio >= 1.5:
-            alert_level = "WATCH"
-            alert_msg = f"{surge_count}/9 只核心宽基出现放量异动（整体 {agg_ratio}x），建议重点观察尾盘承接力度"
-        else:
-            alert_level = "NORMAL"
-            alert_msg = f"9只宽基整体量能平稳（折算 {agg_ratio}x），暂未出现明显大资金脉冲"
+        alert_level = "NORMAL"
+        alert_msg = f"9只宽基整体量能平稳（折算 {agg_ratio}x），暂未出现明显大资金脉冲"
 
     return {
         "fetched_at": snapshot["fetched_at"],
         "is_trading": is_trading,
         "is_tail_session": is_tail,
-        "is_pre_open": is_pre_open,
-        "trading_progress_pct": round(progress * 100, 1) if not is_pre_open else 0.0,
+        "trading_progress_pct": round(progress * 100, 1),
         "alert_level": alert_level,
         "alert_msg": alert_msg,
         "surge_count": surge_count,
@@ -311,6 +306,7 @@ def build_intraday_analysis(snapshot: dict) -> dict:
 
 
 def _safe_diff_series(raw_col: pd.Series, max_gap_days: int = 16, source_map: dict[str, str] | None = None) -> tuple[pd.Series, int]:
+    """严格只在相邻两个真实日频观测点之间计算份额变化，跳过缺口与季报跨期跳变。"""
     valid = raw_col.dropna()
     out = pd.Series(0.0, index=raw_col.index, dtype=float)
     suppressed = 0
@@ -338,34 +334,46 @@ def build_history_payload(
     focus_code: str = "ALL",
     fallback_rows: list[dict] | None = None,
 ) -> dict:
-    days_map = {"6m": 185, "1y": 370, "2y": 740, "all": 3650}
-    lookback = days_map.get(range_key, 740)
+    """
+    严格按选定日期区间 (6m / 1y / 2y / all) 构建无伪造阶跃的历史走势：
+    - 使用 Asia/Shanghai 时区严格计算 cutoff_iso，并同步切片主图、净申赎、三大指数与拐点标注
+    - 单只 ETF 保留真实 null 断点（绝不补 0 或压至 5% 地板）
+    - 综合视图自动按完整日频标的聚合，杜绝深交所快照突然介入拉偏曲线
+    """
+    days_map = {"6m": 185, "1y": 366, "2y": 732, "all": 3650}
+    lookback = days_map.get(range_key, 732)
+    now = datetime.now(ZoneInfo(TZ_NAME))
+    cutoff_iso = (now - timedelta(days=lookback)).strftime("%Y-%m-%d")
+    etf_query_since = (now - timedelta(days=lookback + 120)).strftime("%Y-%m-%d")
+    idx_query_since = (now - timedelta(days=lookback + 45)).strftime("%Y-%m-%d")
 
     with get_conn() as conn:
         etf_df = pd.read_sql_query(
-            f"""
+            """
             SELECT trade_date, code, shares_yi, close_price, amount_yi
             FROM etf_daily
-            WHERE trade_date >= date('now', '-{lookback + 120} days')
+            WHERE trade_date >= ?
             ORDER BY trade_date ASC
             """,
             conn,
+            params=(etf_query_since,),
         )
         idx_df = pd.read_sql_query(
-            f"""
+            """
             SELECT trade_date, symbol, close_price, pct_chg
             FROM index_daily
-            WHERE trade_date >= date('now', '-{lookback + 40} days')
+            WHERE trade_date >= ?
             ORDER BY trade_date ASC
             """,
             conn,
+            params=(idx_query_since,),
         )
 
     if etf_df.empty or etf_df["shares_yi"].dropna().empty:
         return {
-            "range_key": range_key,
             "dates": [], "water_level": [], "total_shares_yi": [], "net_flow_yi": [],
             "indices": {}, "index_counts": {}, "signals": [], "empty": True,
+            "range_key": range_key, "focus_code": focus_code,
         }
 
     etf_df = etf_df.copy()
@@ -374,9 +382,7 @@ def build_history_payload(
     etf_df["shares_yi"] = pd.to_numeric(etf_df["shares_yi"], errors="coerce")
     etf_df.loc[(etf_df["shares_yi"] <= 0) | (etf_df["shares_yi"] > 4000), "shares_yi"] = np.nan
 
-    cutoff_iso = (datetime.now(ZoneInfo(TZ_NAME)) - timedelta(days=lookback)).strftime("%Y-%m-%d")
-
-    src_df = _load_source_df(lookback + 120)
+    src_df = _load_source_df(etf_query_since)
     src_by_code: dict[str, dict[str, str]] = {}
     if not src_df.empty:
         for _, r in src_df.iterrows():
@@ -385,14 +391,21 @@ def build_history_payload(
     raw_share_piv = etf_df.pivot_table(index="trade_date", columns="code", values="shares_yi", aggfunc="last").sort_index()
     price_piv = etf_df.pivot_table(index="trade_date", columns="code", values="close_price", aggfunc="last").sort_index().ffill()
 
-    in_range_dates = sorted([d for d in raw_share_piv.index.tolist() if d >= cutoff_iso])
+    # 结合份额日期与有效收盘价交易日，确保区间内交易日历连续完整
+    all_trading_dates = sorted(set(raw_share_piv.index.tolist()) | set(price_piv.index.tolist()))
+    last_share_date = raw_share_piv.index.max() if not raw_share_piv.empty else ""
+    in_range_dates = [
+        d for d in all_trading_dates
+        if d >= cutoff_iso and (not last_share_date or d <= last_share_date)
+    ]
     if not in_range_dates:
         return {
-            "range_key": range_key,
             "dates": [], "water_level": [], "total_shares_yi": [], "net_flow_yi": [],
             "indices": {}, "index_counts": {}, "signals": [], "empty": True,
+            "range_key": range_key, "focus_code": focus_code,
         }
 
+    # 为每只 ETF 做区间内完整性评级
     dq_map: dict[str, dict] = {}
     for meta in ETF_POOL:
         c = meta["code"]
@@ -403,8 +416,9 @@ def build_history_payload(
         k_cnt = int(price_piv[c].dropna().loc[lambda s: s.index >= cutoff_iso].shape[0]) if c in price_piv.columns else 0
         dq_map[c] = _compute_code_dq(c, meta, in_range_dates, s_dates, src_by_code.get(c, {}), k_cnt)
 
-    ffill_share_piv = raw_share_piv.ffill().reindex(in_range_dates)
-    price_in_range = price_piv.reindex(in_range_dates).ffill()
+    # 先按全量交易日展开再 ffill（绝不把缺失头部填成 0），最后精确切片回选中区间
+    ffill_share_piv = raw_share_piv.reindex(all_trading_dates).ffill().reindex(in_range_dates)
+    price_in_range = price_piv.reindex(all_trading_dates).ffill().reindex(in_range_dates)
 
     dates = in_range_dates
     included_codes: list[str] = []
@@ -419,11 +433,13 @@ def build_history_payload(
         if focus_code in ffill_share_piv.columns and ffill_share_piv[focus_code].notna().any():
             included_codes = [focus_code]
             total_shares = ffill_share_piv[focus_code]
+            raw_full_col = raw_share_piv[focus_code]
             delta_full, flow_suppressed_cnt = _safe_diff_series(
-                raw_share_piv[focus_code], max_gap_days=16, source_map=src_by_code.get(focus_code, {})
+                raw_full_col, max_gap_days=16, source_map=src_by_code.get(focus_code, {})
             )
             delta_col = delta_full.reindex(dates).fillna(0.0)
-            net_flow = (delta_col * price_in_range[focus_code].fillna(0.0)).fillna(0.0)
+            px_col = price_in_range[focus_code].fillna(0.0) if focus_code in price_in_range.columns else 0.0
+            net_flow = (delta_col * px_col).fillna(0.0)
             anchor_used = float(ETF_MAP[focus_code]["huijin_anchor_yi"])
             raw_wl = (total_shares / max(anchor_used * 1.25, 1.0)) * 100.0
             wl_capped = bool((raw_wl.dropna() > 99.5).any())
