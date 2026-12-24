@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -27,8 +28,9 @@ SZSE_HOST = "www.szse.cn"
 TUSHARE_API_URL = "https://api.tushare.pro"
 REFERER_HOST = "gu.qq.com"
 
-# 内存兜底缓存：即便 SQLite 写入异常，也能保证主图实时绘制三大指数曲线
+# 内存兜底缓存：即便 SQLite 短暂锁表，也能保证主图实时绘制三大指数曲线
 _INDEX_MEMORY_FALLBACK: list[dict] = []
+_DB_WRITE_LOCK = threading.RLock()
 
 # 数据源优先级（高优先级真实日频不会被低优先级季报锚点覆盖）
 SOURCE_PRIORITY = {
@@ -40,13 +42,23 @@ SOURCE_PRIORITY = {
     "em_quarterly_anchor": 1,
 }
 
-# 单只宽基 ETF 总份额合理区间（亿份），防止单位误判把 100 亿写成 100万亿
+# 单只宽基 ETF 总份额合理区间（亿份）
 MIN_VALID_SHARES_YI = 0.05
 MAX_VALID_SHARES_YI = 4000.0
 
 
 def get_memory_index_rows() -> list[dict]:
     return list(_INDEX_MEMORY_FALLBACK)
+
+
+def _conn():
+    """获取带 busy_timeout 的 SQLite 连接，降低并发读写锁冲突。"""
+    conn = get_conn()
+    try:
+        conn.execute("PRAGMA busy_timeout = 10000")
+    except Exception:
+        pass
+    return conn
 
 
 def _safe_float(val, default=0.0):
@@ -61,68 +73,155 @@ def _safe_float(val, default=0.0):
         return default
 
 
-def _ensure_source_table() -> None:
-    """创建份额来源元数据侧表（不改动既有 database.py / etf_daily 表结构）。"""
-    with get_conn() as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS etf_share_source (
-                trade_date TEXT NOT NULL,
-                code TEXT NOT NULL,
-                source TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                PRIMARY KEY (trade_date, code)
+def _fmt_iso_date(yyyymmdd: str) -> str:
+    s = str(yyyymmdd).replace("-", "").strip()
+    if len(s) >= 8 and s[:8].isdigit():
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+    return s[:10] if len(s) >= 10 else s
+
+
+def ensure_meta_tables() -> None:
+    """确保持久化元数据表就绪（不改动既有 etf_daily / index_daily，完整保留历史数据）。"""
+    with _DB_WRITE_LOCK:
+        with _conn() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS etf_share_source (
+                    trade_date TEXT NOT NULL,
+                    code TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (trade_date, code)
+                )
+                """
             )
-            """
-        )
-        conn.commit()
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sync_state (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS share_fetch_misses (
+                    trade_date TEXT NOT NULL,
+                    market TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 1,
+                    last_tried_at TEXT NOT NULL,
+                    PRIMARY KEY (trade_date, market)
+                )
+                """
+            )
+            conn.commit()
 
 
-def _normalize_shares_to_yi(raw_val: float, unit_hint: str = "", default_unit: str = "") -> float:
+def get_sync_state(key: str, default: str = "") -> str:
+    try:
+        ensure_meta_tables()
+        with _conn() as conn:
+            row = conn.execute("SELECT value FROM sync_state WHERE key = ?", (key,)).fetchone()
+        return str(row[0]) if row and row[0] is not None else default
+    except Exception:
+        return default
+
+
+def set_sync_state(key: str, value: str) -> None:
+    try:
+        ensure_meta_tables()
+        now_str = datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M:%S")
+        with _DB_WRITE_LOCK:
+            with _conn() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO sync_state (key, value, updated_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        value = excluded.value,
+                        updated_at = excluded.updated_at
+                    """,
+                    (key, str(value), now_str),
+                )
+                conn.commit()
+    except Exception as exc:
+        logger.warning("写入 sync_state(%s) 失败: %s", key, exc)
+
+
+def save_last_intraday_snapshot(snapshot: dict) -> None:
+    """持久化最新一次盘中实时快照，重启或短暂断网时可直接回显。"""
+    try:
+        set_sync_state("last_intraday_snapshot", json.dumps(snapshot, ensure_ascii=False))
+    except Exception:
+        pass
+
+
+def load_last_intraday_snapshot() -> dict | None:
+    raw = get_sync_state("last_intraday_snapshot", "")
+    if not raw:
+        return None
+    try:
+        obj = json.loads(raw)
+        return obj if isinstance(obj, dict) and obj.get("etfs") else None
+    except Exception:
+        return None
+
+
+def _expected_latest_weekday(now_dt: datetime, cutoff_hour: int, cutoff_minute: int) -> str:
+    """估算当前时刻理论上已收盘落地的最近工作日日期 YYYY-MM-DD。"""
+    d = now_dt.date()
+    if d.weekday() < 5:
+        if (now_dt.hour, now_dt.minute) < (cutoff_hour, cutoff_minute):
+            d = d - timedelta(days=1)
+    while d.weekday() >= 5:
+        d = d - timedelta(days=1)
+    return d.strftime("%Y-%m-%d")
+
+
+def _normalize_shares_to_yi(raw_val: float, unit_hint: str = "") -> float:
     """
-    结合列名单位提示与量级安全归一化为“亿份”。
-    优先信任 unit_hint（如 “总份额(份)” / “基金份额(万份)” / “期末总份额（亿份）”），
-    仅在列名未携带单位时才按默认单位或量级推断，并对异常量级直接返回 0 以防污染。
+    安全归一化 ETF 总份额为“亿份”：
+    - 仅当列名包含明确单位标识（“亿份”/“(亿)”/“万份”/“(万)”/“(份)”/“（份”）时直接按列名换算；
+    - 对于仅写“基金份额”“总份额”等泛化列名，按数量级安全推断（0.5~4000亿份三档无重叠），
+      彻底修复把“万份”误按“份”除以 1e8 的 Bug。
     """
     if raw_val <= 0:
         return 0.0
-    hint = str(unit_hint or default_unit or "")
-    if "亿" in hint:
+    h = str(unit_hint or "").replace(" ", "").lower()
+    if "亿份" in h or "(亿" in h or "（亿" in h:
         val = raw_val
-    elif "万" in hint:
+    elif "万份" in h or "(万" in h or "（万" in h:
         val = raw_val / 1e4
-    elif "份" in hint:
+    elif "(份" in h or "（份" in h or "单位:份" in h or "单位：份" in h:
         val = raw_val / 1e8
-    elif raw_val > 5e7:
-        val = raw_val / 1e8
-    elif raw_val > 5e3:
-        val = raw_val / 1e4
     else:
-        val = raw_val
+        if raw_val >= 1e8:      # 份
+            val = raw_val / 1e8
+        elif raw_val >= 1e4:    # 万份
+            val = raw_val / 1e4
+        else:                   # 亿份
+            val = raw_val
 
     val = round(val, 4)
     if not (MIN_VALID_SHARES_YI <= val <= MAX_VALID_SHARES_YI):
         logger.warning(
-            "份额归一化结果超出合理区间 [%.2f, %.2f] 亿份，已丢弃: raw=%s unit=%s -> %s",
-            MIN_VALID_SHARES_YI, MAX_VALID_SHARES_YI, raw_val, hint, val,
+            "份额归一化超出合理区间 [%.2f, %.2f] 亿份，已丢弃: raw=%s unit_hint=%s -> %s",
+            MIN_VALID_SHARES_YI, MAX_VALID_SHARES_YI, raw_val, unit_hint, val,
         )
         return 0.0
     return val
 
 
 def _record_share_rows_with_source(rows: list[dict], source_tag: str) -> int:
-    """
-    带来源优先级保护与合理性校验的份额落库函数：
-    - 拦截 0 / 负值 / 疑似单位错位 (>4000亿份或 <0.05亿份)
-    - 低优先级数据源（如季报锚点）不会覆盖同日高优先级真实日频数据
-    """
+    """带来源优先级保护与合理性校验的份额落库函数。"""
     if not rows:
         return 0
-    _ensure_source_table()
+    ensure_meta_tables()
     new_prio = SOURCE_PRIORITY.get(source_tag, 2)
     now_str = datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M:%S")
 
-    with get_conn() as conn:
+    with _conn() as conn:
         existing_rows = conn.execute("SELECT trade_date, code, source FROM etf_share_source").fetchall()
     existing_map = {(str(r[0])[:10], str(r[1]).zfill(6)): str(r[2]) for r in existing_rows}
 
@@ -143,56 +242,82 @@ def _record_share_rows_with_source(rows: list[dict], source_tag: str) -> int:
     if not accepted:
         return 0
 
-    written = upsert_etf_rows(accepted)
-    with get_conn() as conn:
-        conn.executemany(
-            """
-            INSERT INTO etf_share_source (trade_date, code, source, updated_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(trade_date, code) DO UPDATE SET
-                source = excluded.source,
-                updated_at = excluded.updated_at
-            """,
-            meta_records,
-        )
-        conn.commit()
+    with _DB_WRITE_LOCK:
+        written = upsert_etf_rows(accepted)
+        with _conn() as conn:
+            conn.executemany(
+                """
+                INSERT INTO etf_share_source (trade_date, code, source, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(trade_date, code) DO UPDATE SET
+                    source = excluded.source,
+                    updated_at = excluded.updated_at
+                """,
+                meta_records,
+            )
+            conn.commit()
     return written
 
 
 def cleanup_invalid_share_rows() -> int:
-    """清理历史遗留的 0/负值或明显单位错误 (>4000亿份) 的 shares_yi，避免污染图表。"""
-    _ensure_source_table()
-    with get_conn() as conn:
-        bad = conn.execute(
-            """
-            SELECT trade_date, code, shares_yi FROM etf_daily
-            WHERE shares_yi IS NOT NULL AND (shares_yi <= 0 OR shares_yi < ? OR shares_yi > ?)
-            """,
-            (MIN_VALID_SHARES_YI, MAX_VALID_SHARES_YI),
-        ).fetchall()
-        if not bad:
-            return 0
-        conn.execute(
-            """
-            UPDATE etf_daily SET shares_yi = NULL
-            WHERE shares_yi IS NOT NULL AND (shares_yi <= 0 OR shares_yi < ? OR shares_yi > ?)
-            """,
-            (MIN_VALID_SHARES_YI, MAX_VALID_SHARES_YI),
-        )
-        conn.executemany(
-            "DELETE FROM etf_share_source WHERE trade_date = ? AND code = ?",
-            [(str(r[0])[:10], str(r[1]).zfill(6)) for r in bad],
-        )
-        conn.commit()
+    """清理历史遗留的 0/负值或明显单位错位 (>4000亿份 / <0.05亿份) 的 shares_yi。"""
+    ensure_meta_tables()
+    with _DB_WRITE_LOCK:
+        with _conn() as conn:
+            bad = conn.execute(
+                """
+                SELECT trade_date, code FROM etf_daily
+                WHERE shares_yi IS NOT NULL AND (shares_yi <= 0 OR shares_yi < ? OR shares_yi > ?)
+                """,
+                (MIN_VALID_SHARES_YI, MAX_VALID_SHARES_YI),
+            ).fetchall()
+            if not bad:
+                return 0
+            conn.execute(
+                """
+                UPDATE etf_daily SET shares_yi = NULL
+                WHERE shares_yi IS NOT NULL AND (shares_yi <= 0 OR shares_yi < ? OR shares_yi > ?)
+                """,
+                (MIN_VALID_SHARES_YI, MAX_VALID_SHARES_YI),
+            )
+            conn.executemany(
+                "DELETE FROM etf_share_source WHERE trade_date = ? AND code = ?",
+                [(str(r[0])[:10], str(r[1]).zfill(6)) for r in bad],
+            )
+            conn.commit()
     logger.info("已清理 %d 条异常份额记录 (<=0 或越界)。", len(bad))
     return len(bad)
 
 
+def _record_share_miss(trade_date_iso: str, market: str) -> None:
+    now_str = datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M:%S")
+    with _DB_WRITE_LOCK:
+        with _conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO share_fetch_misses (trade_date, market, attempts, last_tried_at)
+                VALUES (?, ?, 1, ?)
+                ON CONFLICT(trade_date, market) DO UPDATE SET
+                    attempts = share_fetch_misses.attempts + 1,
+                    last_tried_at = excluded.last_tried_at
+                """,
+                (trade_date_iso, market, now_str),
+            )
+            conn.commit()
+
+
+def _load_share_misses(market: str) -> dict[str, int]:
+    ensure_meta_tables()
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT trade_date, attempts FROM share_fetch_misses WHERE market = ?",
+            (market,),
+        ).fetchall()
+    return {str(r[0])[:10]: int(r[1]) for r in rows}
+
+
 async def fetch_intraday_snapshot() -> dict:
-    """
-    异步直连腾讯行情接口获取 9 只 ETF + 3 大指数盘中实时快照。
-    字段规范：f[1]=名称, f[3]=现价, f[4]=昨收, f[31]=涨跌额, f[32]=涨跌幅%, f[37]=成交额(万元), f[49]=量比
-    """
+    """异步直连腾讯行情接口获取 9 只 ETF + 3 大指数盘中实时快照，并持久化最新快照。"""
     etf_keys = [f"{e['market']}{e['code']}" for e in ETF_POOL]
     idx_keys = [i["symbol"] for i in INDEX_POOL]
     query_str = ",".join(etf_keys + idx_keys)
@@ -231,11 +356,14 @@ async def fetch_intraday_snapshot() -> dict:
         else:
             etfs[item["code"]] = item
 
-    return {
+    snap = {
         "fetched_at": datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M:%S"),
         "etfs": etfs,
         "indices": indices,
     }
+    if etfs or indices:
+        save_last_intraday_snapshot(snap)
+    return snap
 
 
 def _find_col(df: pd.DataFrame, candidates: list[str]) -> str | None:
@@ -246,16 +374,9 @@ def _find_col(df: pd.DataFrame, candidates: list[str]) -> str | None:
     return None
 
 
-def _fmt_iso_date(yyyymmdd: str) -> str:
-    s = str(yyyymmdd).replace("-", "").strip()
-    if len(s) >= 8:
-        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
-    return s
-
-
 def _get_reference_trading_dates(start_iso: str, end_iso: str) -> list[str]:
-    """从 index_daily（或 etf_daily 收盘价）提取真实交易日历，避开法定节假日空查。"""
-    with get_conn() as conn:
+    """从 index_daily（或 etf_daily 收盘价）提取真实交易日历，避开节假日无效请求。"""
+    with _conn() as conn:
         rows = conn.execute(
             """
             SELECT DISTINCT trade_date FROM index_daily
@@ -277,11 +398,10 @@ def _get_reference_trading_dates(start_iso: str, end_iso: str) -> list[str]:
 
 
 # ============================================================
-# 上交所 ETF 份额拉取（带重试 + 列名单位识别 + 缺失日补洞）
+# 上交所 ETF 份额增量同步与定向补洞
 # ============================================================
 
 def sync_sse_shares_for_date(trade_date_yyyymmdd: str, retries: int = 2) -> list[dict]:
-    """拉取指定日期上交所全部 ETF 份额，并过滤出监控池中的上交所 ETF。"""
     sse_codes = {e["code"] for e in ETF_POOL if e["market"] == "sh"}
     date_fmt = _fmt_iso_date(trade_date_yyyymmdd)
 
@@ -302,13 +422,9 @@ def sync_sse_shares_for_date(trade_date_yyyymmdd: str, retries: int = 2) -> list
             df[code_col] = df[code_col].astype(str).str.zfill(6)
             sub = df[df[code_col].isin(sse_codes)]
             for _, r in sub.iterrows():
-                val = _normalize_shares_to_yi(_safe_float(r[share_col]), unit_hint=str(share_col), default_unit="万份")
+                val = _normalize_shares_to_yi(_safe_float(r[share_col]), unit_hint=str(share_col))
                 if val > 0:
-                    rows.append({
-                        "trade_date": date_fmt,
-                        "code": r[code_col],
-                        "shares_yi": val,
-                    })
+                    rows.append({"trade_date": date_fmt, "code": r[code_col], "shares_yi": val})
             return rows
         except Exception as exc:
             if attempt < retries:
@@ -319,7 +435,10 @@ def sync_sse_shares_for_date(trade_date_yyyymmdd: str, retries: int = 2) -> list
 
 
 def repair_missing_sse_dates(start_iso: str, end_iso: str, daily_recent_days: int = 120) -> dict:
-    """按真实交易日历定向补齐上交所 ETF 缺失份额日期（避免节假日盲查，并补齐漏抓周五）。"""
+    """
+    仅补齐 SQLite 中真正缺失的上交所 ETF 份额日期；
+    已入库数据绝不重复抓取，历史无数据的休市/接口空返回日记录 miss 避免反复空查。
+    """
     sse_codes = [e["code"] for e in ETF_POOL if e["market"] == "sh"]
     if not sse_codes:
         return {"fetched_dates": 0, "written_rows": 0}
@@ -328,9 +447,10 @@ def repair_missing_sse_dates(start_iso: str, end_iso: str, daily_recent_days: in
     if not trading_dates:
         return {"fetched_dates": 0, "written_rows": 0}
 
-    cutoff_iso = (datetime.now(ZoneInfo(TZ_NAME)) - timedelta(days=daily_recent_days)).strftime("%Y-%m-%d")
+    now_dt = datetime.now(ZoneInfo(TZ_NAME))
+    cutoff_iso = (now_dt - timedelta(days=daily_recent_days)).strftime("%Y-%m-%d")
+    recent_retry_floor = (now_dt - timedelta(days=3)).strftime("%Y-%m-%d")
 
-    # 近 daily_recent_days 逐日检查；更早区间按每个 ISO 周选取最后一个交易日（自动兼容长假）
     target_dates: list[str] = []
     weekly_last: dict[tuple[int, int], str] = {}
     for d in trading_dates:
@@ -342,8 +462,7 @@ def repair_missing_sse_dates(start_iso: str, end_iso: str, daily_recent_days: in
             weekly_last[(iso_cal[0], iso_cal[1])] = d
     target_dates = sorted(set(list(weekly_last.values()) + target_dates))
 
-    # 查询已有有效日频记录的 (date, code)
-    with get_conn() as conn:
+    with _conn() as conn:
         existing = conn.execute(
             """
             SELECT trade_date, code FROM etf_daily
@@ -355,23 +474,35 @@ def repair_missing_sse_dates(start_iso: str, end_iso: str, daily_recent_days: in
     for d, c in existing:
         has_map.setdefault(str(d)[:10], set()).add(str(c).zfill(6))
 
-    missing_dates = [d for d in target_dates if not all(c in has_map.get(d, set()) for c in sse_codes)]
+    misses = _load_share_misses("sh")
+    missing_dates = []
+    for d in target_dates:
+        if all(c in has_map.get(d, set()) for c in sse_codes):
+            continue
+        # 超过 3 天前且连续 2 次抓取为空的日期跳过，不再每次启动重复打请求
+        if d < recent_retry_floor and misses.get(d, 0) >= 2:
+            continue
+        missing_dates.append(d)
+
+    # 单次增量补洞上限，避免首跑阻塞太久（下次调度会自动接续）
     total_written = 0
     for d in missing_dates:
         rows = sync_sse_shares_for_date(d.replace("-", ""), retries=2)
         if rows:
             total_written += _record_share_rows_with_source(rows, "sse_daily")
-        time.sleep(0.35)
+        else:
+            if d < recent_retry_floor:
+                _record_share_miss(d, "sh")
+        time.sleep(0.3)
 
     return {"fetched_dates": len(missing_dates), "written_rows": total_written}
 
 
 # ============================================================
-# 深交所 ETF 份额拉取（Tushare全量日频 / SZSE严格验真 / 东财官方季报锚点 + 当日快照）
+# 深交所 ETF 份额分层同步（Tushare全量 / SZSE增量快照 / 东财官方季报锚点）
 # ============================================================
 
 def _fetch_shares_from_tushare(code: str, market: str, start_yyyymmdd: str, end_yyyymmdd: str, token: str) -> list[dict]:
-    """若配置了环境变量 TUSHARE_TOKEN，直连 Tushare Pro fund_share 获取交易所级全量历史日频份额。"""
     ts_code = f"{code}.{'SH' if market == 'sh' else 'SZ'}"
     payload = {
         "api_name": "fund_share",
@@ -390,8 +521,7 @@ def _fetch_shares_from_tushare(code: str, market: str, start_yyyymmdd: str, end_
     items = data.get("items") or []
     if not items or "trade_date" not in fields or "fd_share" not in fields:
         return []
-    i_dt = fields.index("trade_date")
-    i_sh = fields.index("fd_share")
+    i_dt, i_sh = fields.index("trade_date"), fields.index("fd_share")
     rows = []
     for it in items:
         d_raw = str(it[i_dt])
@@ -402,10 +532,7 @@ def _fetch_shares_from_tushare(code: str, market: str, start_yyyymmdd: str, end_
 
 
 def _fetch_szse_quarterly_em(code: str, start_iso: str, end_iso: str) -> list[dict]:
-    """
-    零密钥兜底：拉取东方财富天天基金官方定期报告披露的《规模变动》表（季报期末总份额，100%官方公告数据）。
-    注意：仅写入真实报告期期末日期并标记为 em_quarterly_anchor，绝不伪造每日插值流水！
-    """
+    """东方财富官方定期报告《规模变动》季报期末总份额锚点（零密钥兜底）。"""
     headers = {"Referer": f"{QUOTE_SCHEME}://{EM_F10_HOST}/gmbd_{code}.html", "User-Agent": "Mozilla/5.0"}
     urls = [
         f"{QUOTE_SCHEME}://{EM_F10_HOST}/FundArchivesDatas.aspx?type=gmbd&code={code}",
@@ -427,15 +554,13 @@ def _fetch_szse_quarterly_em(code: str, start_iso: str, end_iso: str) -> list[di
     if not raw_html:
         return []
 
-    # 定位包含“期末总份额”或“总份额”的表格
     tables = re.findall(r"<table[^>]*>.*?</table>", raw_html, flags=re.S | re.I)
     target_tbl = next((t for t in tables if "总份额" in t), "")
     if not target_tbl:
         return []
 
     def _strip_tags(s: str) -> str:
-        txt = re.sub(r"<[^>]+>", "", s)
-        return html.unescape(txt).strip()
+        return html.unescape(re.sub(r"<[^>]+>", "", s)).strip()
 
     th_cells = [_strip_tags(x) for x in re.findall(r"<th[^>]*>(.*?)</th>", target_tbl, flags=re.S | re.I)]
     date_idx = next((i for i, h in enumerate(th_cells) if "日期" in h), 0)
@@ -451,113 +576,66 @@ def _fetch_szse_quarterly_em(code: str, start_iso: str, end_iso: str) -> list[di
         if not m_date:
             continue
         d_str = m_date.group(1)
-        val = _normalize_shares_to_yi(_safe_float(tds[share_idx]), unit_hint=share_unit, default_unit="亿份")
+        val = _normalize_shares_to_yi(_safe_float(tds[share_idx]), unit_hint=share_unit)
         if val > 0:
             parsed.append({"trade_date": d_str, "code": code, "shares_yi": val})
 
     if not parsed:
         return []
     parsed.sort(key=lambda x: x["trade_date"])
-
-    # 保留区间内全部季报点，并额外保留区间起点前最近 1 个季报锚点以便图表首部对齐
     before = [x for x in parsed if x["trade_date"] < start_iso]
     in_range = [x for x in parsed if start_iso <= x["trade_date"] <= end_iso]
-    result = (before[-1:] if before else []) + in_range
-    return result
+    return (before[-1:] if before else []) + in_range
 
 
-def _parse_szse_json_payload(payload: list | dict, sz_codes: set[str], fallback_date: str) -> tuple[list[dict], str]:
-    """解析深交所 ShowReport JSON，返回 (rows, detected_date_iso)。"""
-    blocks = payload if isinstance(payload, list) else [payload]
-    rows = []
-    detected_date = ""
-    for block in blocks:
-        if not isinstance(block, dict):
-            continue
-        meta = block.get("metadata") or {}
-        subname = str(meta.get("subname", ""))
-        m_sub = re.search(r"(\d{4}-\d{2}-\d{2})", subname)
-        if m_sub:
-            detected_date = m_sub.group(1)
-        cols_map = meta.get("cols") or {}
-        share_key = next((k for k, v in cols_map.items() if "份额" in str(v)), None)
-        code_key = next((k for k, v in cols_map.items() if "代码" in str(v)), None)
-        date_key = next((k for k, v in cols_map.items() if "日期" in str(v)), None)
-        unit_hint = str(cols_map.get(share_key, "")) if share_key else ""
-        if not code_key or not share_key:
-            continue
-        for item in (block.get("data") or []):
-            raw_code = re.sub(r"<[^>]+>", "", str(item.get(code_key, ""))).strip().zfill(6)
-            if raw_code not in sz_codes:
-                continue
-            d_raw = re.sub(r"<[^>]+>", "", str(item.get(date_key, ""))).strip() if date_key else ""
-            d_str = d_raw[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", d_raw) else (detected_date or fallback_date)
-            val = _normalize_shares_to_yi(_safe_float(item.get(share_key)), unit_hint=unit_hint, default_unit="份")
-            if val > 0:
-                rows.append({"trade_date": d_str, "code": raw_code, "shares_yi": val})
-    return rows, detected_date
-
-
-def _probe_szse_history_date_support(sz_codes: set[str], sample_past_iso: str, today_snapshot_map: dict[str, float]) -> bool:
+def sync_szse_shares_incremental(start_yyyymmdd: str, end_yyyymmdd: str, expected_latest_iso: str) -> dict:
     """
-    严格验证深交所 CATALOGID=1945 是否真的返回指定历史日期数据（绝不把当日快照误标为历史日期！）。
-    """
-    url = f"{QUOTE_SCHEME}://{SZSE_HOST}/api/report/ShowReport/data"
-    headers = {"Referer": f"{QUOTE_SCHEME}://{SZSE_HOST}/market/fund/list/etfList/index.html", "User-Agent": "Mozilla/5.0"}
-    params = {"SHOWTYPE": "JSON", "CATALOGID": "1945", "TABKEY": "tab1", "txtQueryDate": sample_past_iso, "PAGENO": "1"}
-    try:
-        with httpx.Client(timeout=8.0) as client:
-            resp = client.get(url, params=params, headers=headers)
-            resp.raise_for_status()
-            payload = resp.json()
-        rows, detected_date = _parse_szse_json_payload(payload, sz_codes, fallback_date="")
-        if detected_date == sample_past_iso:
-            return True
-        # 如果返回数据里份额与今日完全相同，则说明接口忽略了历史日期参数，只返回最新快照
-        if rows and today_snapshot_map:
-            diffs = [
-                abs(r["shares_yi"] - today_snapshot_map[r["code"]])
-                for r in rows if r["code"] in today_snapshot_map
-            ]
-            if diffs and max(diffs) > 0.05 and detected_date != datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d"):
-                return True
-    except Exception as exc:
-        logger.warning("SZSE 历史日期探测失败: %s", exc)
-    return False
-
-
-def sync_szse_shares_range(start_yyyymmdd: str, end_yyyymmdd: str, enable_quarterly_fallback: bool = True) -> dict:
-    """
-    深交所 ETF 份额分层同步（严禁把当日快照冒充历史日期）：
-    1. 若配置 TUSHARE_TOKEN -> 拉取 Tushare Pro fund_share 全量真实日频
-    2. 尝试 AKShare fund_scale_daily_szse（仅当函数存在且返回多日数据）
-    3. 始终拉取 AKShare fund_etf_scale_szse() 当日最新官方快照（随每日调度自然积累日频）
-    4. 若历史日频仍缺失且开启兜底 -> 拉取东方财富官方季报《规模变动》锚点（标记为 em_quarterly_anchor）
+    深交所 ETF 增量持久化同步：
+    - 若已配置 TUSHARE_TOKEN：自动按缺口增量或全量拉取真实日频份额
+    - 若无 Token：每日仅抓取一次当日最新快照持续累积，季报锚点每 7 天仅检查一次，绝不反复重拉
     """
     sz_etfs = [e for e in ETF_POOL if e["market"] == "sz"]
     sz_codes = {e["code"] for e in sz_etfs}
-    start_iso = _fmt_iso_date(start_yyyymmdd)
-    end_iso = _fmt_iso_date(end_yyyymmdd)
+    start_iso, end_iso = _fmt_iso_date(start_yyyymmdd), _fmt_iso_date(end_yyyymmdd)
     stats = {"tushare_rows": 0, "daily_rows": 0, "snapshot_rows": 0, "quarterly_rows": 0, "notes": []}
-
     if not sz_codes:
         return stats
 
-    # 1) Tushare Pro（若用户配置了 Token）
+    ensure_meta_tables()
+    with _conn() as conn:
+        per_code_rows = conn.execute(
+            """
+            SELECT code, COUNT(CASE WHEN source IN ('tushare_daily','szse_daily') THEN 1 END),
+                   COUNT(CASE WHEN source = 'em_quarterly_anchor' THEN 1 END),
+                   MAX(trade_date)
+            FROM etf_share_source
+            GROUP BY code
+            """
+        ).fetchall()
+    src_stat = {str(r[0]).zfill(6): {"daily_cnt": int(r[1]), "q_cnt": int(r[2]), "max_d": str(r[3] or "")[:10]} for r in per_code_rows}
+
+    # 1) Tushare Pro（如配置 Token，仅补缺失区间）
     ts_token = os.getenv("TUSHARE_TOKEN", "").strip()
     if ts_token:
         ts_rows = []
         for e in sz_etfs:
+            st = src_stat.get(e["code"], {"daily_cnt": 0, "max_d": ""})
+            if st["daily_cnt"] >= 300 and st["max_d"] >= expected_latest_iso:
+                continue
+            fetch_start = start_yyyymmdd
+            if st["daily_cnt"] >= 300 and st["max_d"]:
+                fetch_start = (datetime.strptime(st["max_d"], "%Y-%m-%d") - timedelta(days=5)).strftime("%Y%m%d")
             try:
-                ts_rows.extend(_fetch_shares_from_tushare(e["code"], "sz", start_yyyymmdd, end_yyyymmdd, ts_token))
+                ts_rows.extend(_fetch_shares_from_tushare(e["code"], "sz", fetch_start, end_yyyymmdd, ts_token))
             except Exception as exc:
                 logger.warning("Tushare 拉取 %s 失败: %s", e["code"], exc)
         if ts_rows:
             stats["tushare_rows"] = _record_share_rows_with_source(ts_rows, "tushare_daily")
-            stats["notes"].append(f"Tushare深交所全量日频 {stats['tushare_rows']} 条")
+            stats["notes"].append(f"Tushare深交所日频 +{stats['tushare_rows']} 条")
 
-    # 2) AKShare fund_scale_daily_szse（如果用户环境版本支持）
-    if stats["tushare_rows"] == 0 and hasattr(ak, "fund_scale_daily_szse"):
+    # 2) AKShare fund_scale_daily_szse（仅当版本支持且尚缺日频）
+    need_daily = any(src_stat.get(e["code"], {}).get("daily_cnt", 0) < 300 for e in sz_etfs)
+    if need_daily and stats["tushare_rows"] == 0 and hasattr(ak, "fund_scale_daily_szse"):
         try:
             df = ak.fund_scale_daily_szse(start_date=start_yyyymmdd, end_date=end_yyyymmdd)
             if df is not None and not df.empty:
@@ -567,23 +645,28 @@ def sync_szse_shares_range(start_yyyymmdd: str, end_yyyymmdd: str, enable_quarte
                 if code_col and share_col and date_col:
                     df = df.copy()
                     df[code_col] = df[code_col].astype(str).str.zfill(6)
-                    sub = df[df[code_col].isin(sz_codes)]
                     rows = []
-                    for _, r in sub.iterrows():
+                    for _, r in df[df[code_col].isin(sz_codes)].iterrows():
                         d_str = _fmt_iso_date(str(r[date_col])[:10])
-                        val = _normalize_shares_to_yi(_safe_float(r[share_col]), unit_hint=str(share_col), default_unit="份")
+                        val = _normalize_shares_to_yi(_safe_float(r[share_col]), unit_hint=str(share_col))
                         if val > 0 and len(d_str) == 10:
                             rows.append({"trade_date": d_str, "code": r[code_col], "shares_yi": val})
-                    distinct_dates = {x["trade_date"] for x in rows}
-                    if len(distinct_dates) >= 5:
+                    if len({x["trade_date"] for x in rows}) >= 5:
                         stats["daily_rows"] = _record_share_rows_with_source(rows, "szse_daily")
-                        stats["notes"].append(f"SZSE历史日频 {stats['daily_rows']} 条")
+                        stats["notes"].append(f"SZSE历史日频 +{stats['daily_rows']} 条")
+                        need_daily = False
         except Exception as exc:
-            logger.warning("SZSE历史份额接口异常，转入快照+官方季报锚点策略: %s", exc)
+            logger.warning("SZSE历史份额接口异常，降级为快照+季报锚点: %s", exc)
 
-    # 3) 当日最新官方快照（fund_etf_scale_szse）
-    snap_map: dict[str, float] = {}
-    if hasattr(ak, "fund_etf_scale_szse"):
+    # 3) 当日最新官方快照（如今日/最新交易日尚未存库则拉一次）
+    with _conn() as conn:
+        snap_max_rows = conn.execute(
+            "SELECT code, MAX(trade_date) FROM etf_daily WHERE shares_yi >= ? AND shares_yi <= ? GROUP BY code",
+            (MIN_VALID_SHARES_YI, MAX_VALID_SHARES_YI),
+        ).fetchall()
+    max_share_map = {str(r[0]).zfill(6): str(r[1] or "")[:10] for r in snap_max_rows}
+    need_snapshot = any(max_share_map.get(e["code"], "") < expected_latest_iso for e in sz_etfs)
+    if need_snapshot and hasattr(ak, "fund_etf_scale_szse"):
         try:
             df = ak.fund_etf_scale_szse()
             if df is not None and not df.empty:
@@ -598,40 +681,43 @@ def sync_szse_shares_range(start_yyyymmdd: str, end_yyyymmdd: str, enable_quarte
                     for _, r in df[df[code_col].isin(sz_codes)].iterrows():
                         d_raw = str(r[date_col])[:10] if date_col and pd.notna(r[date_col]) else fallback_date
                         d_str = _fmt_iso_date(d_raw)
-                        val = _normalize_shares_to_yi(_safe_float(r[share_col]), unit_hint=str(share_col), default_unit="份")
+                        val = _normalize_shares_to_yi(_safe_float(r[share_col]), unit_hint=str(share_col))
                         if val > 0:
-                            snap_map[r[code_col]] = val
                             snap_rows.append({"trade_date": d_str, "code": r[code_col], "shares_yi": val})
                     if snap_rows:
                         stats["snapshot_rows"] = _record_share_rows_with_source(snap_rows, "szse_snapshot")
-                        stats["notes"].append(f"SZSE最新快照 {stats['snapshot_rows']} 条")
+                        stats["notes"].append(f"SZSE快照 +{stats['snapshot_rows']} 条")
         except Exception as exc:
             logger.warning("SZSE当日份额快照失败: %s", exc)
 
-    # 4) 深交所历史接口验真（仅在尚未拉到日频时探测一次）
-    if stats["tushare_rows"] == 0 and stats["daily_rows"] == 0:
-        ref_dates = _get_reference_trading_dates(start_iso, end_iso)
-        if len(ref_dates) >= 20:
-            probe_iso = ref_dates[-15]
-            supports_hist = _probe_szse_history_date_support(sz_codes, probe_iso, snap_map)
-            if not supports_hist:
-                stats["notes"].append("SZSE公开接口仅提供当日快照（未开放历史日期回溯）")
-
-    # 5) 东财官方定期报告季报锚点（让深交所ETF历史不再空白/触底，同时不伪造虚假日内申赎）
-    if enable_quarterly_fallback and stats["tushare_rows"] == 0 and stats["daily_rows"] == 0:
-        q_rows = []
-        for e in sz_etfs:
-            q_rows.extend(_fetch_szse_quarterly_em(e["code"], start_iso, end_iso))
-            time.sleep(0.15)
-        if q_rows:
-            stats["quarterly_rows"] = _record_share_rows_with_source(q_rows, "em_quarterly_anchor")
-            stats["notes"].append(f"东财官方季报总份额锚点 {stats['quarterly_rows']} 条")
+    # 4) 东财官方季报锚点（已存满 >= 4 期且 7 天内已刷新过 -> 直接跳过！）
+    if need_daily and stats["tushare_rows"] == 0:
+        last_q_ts = get_sync_state("last_szse_quarterly_at", "")
+        q_fresh = False
+        if last_q_ts:
+            try:
+                q_dt = datetime.strptime(last_q_ts, "%Y-%m-%d %H:%M:%S").replace(tzinfo=ZoneInfo(TZ_NAME))
+                if (datetime.now(ZoneInfo(TZ_NAME)) - q_dt).days < 7:
+                    q_fresh = True
+            except Exception:
+                q_fresh = False
+        missing_q_codes = [e["code"] for e in sz_etfs if src_stat.get(e["code"], {}).get("q_cnt", 0) < 4]
+        if missing_q_codes or not q_fresh:
+            q_rows = []
+            targets = sz_etfs if not q_fresh else [e for e in sz_etfs if e["code"] in missing_q_codes]
+            for e in targets:
+                q_rows.extend(_fetch_szse_quarterly_em(e["code"], start_iso, end_iso))
+                time.sleep(0.15)
+            if q_rows:
+                stats["quarterly_rows"] = _record_share_rows_with_source(q_rows, "em_quarterly_anchor")
+                stats["notes"].append(f"季报锚点 +{stats['quarterly_rows']} 条")
+                set_sync_state("last_szse_quarterly_at", datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M:%S"))
 
     return stats
 
 
 # ============================================================
-# ETF 日线 K 线（3 层容错：AKShare东财 -> 东财HTTP -> 新浪收盘价兜底）
+# ETF 日线 K 线增量同步（3 层容错）
 # ============================================================
 
 def _fetch_etf_kline_em_http(symbol_code: str, market: str, start_yyyymmdd: str, end_yyyymmdd: str) -> list[dict]:
@@ -684,17 +770,33 @@ def _fetch_etf_close_sina(symbol_code: str, market: str, start_iso: str, end_iso
     return rows
 
 
-def sync_etf_klines(start_yyyymmdd: str, end_yyyymmdd: str) -> int:
-    """拉取 9 只 ETF 的收盘价与日成交额（多源容错，防东财限流导致缺 K 线）。"""
-    start_iso = _fmt_iso_date(start_yyyymmdd)
-    end_iso = _fmt_iso_date(end_yyyymmdd)
+def sync_etf_klines_incremental(full_start_yyyymmdd: str, end_yyyymmdd: str, expected_latest_iso: str) -> int:
+    """增量同步 9 只 ETF 日线：已落库且最新的标的自动跳过，缺口仅补尾巴。"""
+    with _conn() as conn:
+        cov_rows = conn.execute(
+            """
+            SELECT code, COUNT(CASE WHEN close_price > 0 THEN 1 END), MAX(CASE WHEN close_price > 0 THEN trade_date END)
+            FROM etf_daily
+            GROUP BY code
+            """
+        ).fetchall()
+    cov = {str(r[0]).zfill(6): {"cnt": int(r[1]), "max_d": str(r[2] or "")[:10]} for r in cov_rows}
+
     all_rows = []
     for e in ETF_POOL:
         code, market = e["code"], e["market"]
+        st = cov.get(code, {"cnt": 0, "max_d": ""})
+        if st["cnt"] >= 350 and st["max_d"] >= expected_latest_iso:
+            continue
+        start_str = full_start_yyyymmdd
+        if st["cnt"] >= 350 and st["max_d"]:
+            start_str = (datetime.strptime(st["max_d"], "%Y-%m-%d") - timedelta(days=5)).strftime("%Y%m%d")
+        start_iso, end_iso = _fmt_iso_date(start_str), _fmt_iso_date(end_yyyymmdd)
+
         rows = []
         try:
             df = ak.fund_etf_hist_em(
-                symbol=code, period="daily", start_date=start_yyyymmdd, end_date=end_yyyymmdd, adjust="",
+                symbol=code, period="daily", start_date=start_str, end_date=end_yyyymmdd, adjust="",
             )
             if df is not None and not df.empty:
                 for _, r in df.iterrows():
@@ -709,24 +811,27 @@ def sync_etf_klines(start_yyyymmdd: str, end_yyyymmdd: str) -> int:
 
         if not rows:
             try:
-                rows = _fetch_etf_kline_em_http(code, market, start_yyyymmdd, end_yyyymmdd)
+                rows = _fetch_etf_kline_em_http(code, market, start_str, end_yyyymmdd)
             except Exception as exc:
                 logger.warning("东财HTTP ETF日线失败 %s: %s", code, exc)
 
         if not rows:
             try:
                 rows = _fetch_etf_close_sina(code, market, start_iso, end_iso)
-                logger.info("ETF %s 已降级使用新浪收盘价补齐 %d 条", code, len(rows))
             except Exception as exc:
                 logger.warning("新浪 ETF日线兜底失败 %s: %s", code, exc)
 
         all_rows.extend(rows)
-        time.sleep(0.18)
-    return upsert_etf_rows(all_rows)
+        time.sleep(0.15)
+
+    if not all_rows:
+        return 0
+    with _DB_WRITE_LOCK:
+        return upsert_etf_rows(all_rows)
 
 
 # ============================================================
-# 三大指数日线拉取（4层多源容错 + 诊断输出 + 内存兜底）
+# 三大指数日线增量同步（4 层多源容错 + 内存兜底）
 # ============================================================
 
 def _fetch_index_from_sina(symbol: str, start_iso: str, end_iso: str) -> list[dict]:
@@ -835,12 +940,10 @@ def _extract_index_df(df: pd.DataFrame, symbol: str, start_iso: str, end_iso: st
     pct_col = _find_col(df, ["涨跌幅", "pct_chg"])
     if not date_col or not close_col:
         return []
-
     temp = df.copy()
     temp["_d"] = temp[date_col].astype(str).str.slice(0, 10)
     temp = temp.sort_values("_d")
     temp = temp[(temp["_d"] >= start_iso) & (temp["_d"] <= end_iso)]
-
     rows = []
     prev_close = None
     for _, r in temp.iterrows():
@@ -855,27 +958,45 @@ def _extract_index_df(df: pd.DataFrame, symbol: str, start_iso: str, end_iso: st
     return rows
 
 
-def sync_indices_daily_verbose(start_yyyymmdd: str, end_yyyymmdd: str) -> dict:
+def sync_indices_daily_verbose(start_yyyymmdd: str, end_yyyymmdd: str, incremental: bool = False, expected_latest_iso: str = "") -> dict:
     global _INDEX_MEMORY_FALLBACK
-    start_iso = _fmt_iso_date(start_yyyymmdd)
+    full_start_iso = _fmt_iso_date(start_yyyymmdd)
     end_iso = _fmt_iso_date(end_yyyymmdd)
     all_rows: list[dict] = []
     sources: dict[str, str] = {}
     errors: dict[str, str] = {}
 
+    cov: dict[str, dict] = {}
+    if incremental:
+        with _conn() as conn:
+            cov_rows = conn.execute(
+                "SELECT symbol, COUNT(*), MAX(trade_date) FROM index_daily GROUP BY symbol"
+            ).fetchall()
+        cov = {str(r[0]): {"cnt": int(r[1]), "max_d": str(r[2] or "")[:10]} for r in cov_rows}
+
     for idx in INDEX_POOL:
         sym = idx["symbol"]
         ak_code = idx.get("ak_code") or sym[2:]
+        start_str = start_yyyymmdd
+        start_iso = full_start_iso
+        if incremental:
+            st = cov.get(sym, {"cnt": 0, "max_d": ""})
+            if st["cnt"] >= 350 and expected_latest_iso and st["max_d"] >= expected_latest_iso:
+                sources[sym] = f"已最新({st['cnt']}条)"
+                continue
+            if st["cnt"] >= 350 and st["max_d"]:
+                start_str = (datetime.strptime(st["max_d"], "%Y-%m-%d") - timedelta(days=5)).strftime("%Y%m%d")
+                start_iso = _fmt_iso_date(start_str)
+
         rows: list[dict] = []
         sym_errs: list[str] = []
-
         pipeline = [
-            ("新浪直连日K", lambda s=sym: _fetch_index_from_sina(s, start_iso, end_iso)),
-            ("腾讯直连日K", lambda s=sym: _fetch_index_from_tencent(s, start_iso, end_iso)),
-            ("东财直连日K", lambda s=sym: _fetch_index_from_em_http(s, start_yyyymmdd, end_yyyymmdd)),
-            ("AK新浪指数", lambda s=sym: _extract_index_df(ak.stock_zh_index_daily(symbol=s), s, start_iso, end_iso) if hasattr(ak, "stock_zh_index_daily") else []),
-            ("AK腾讯指数", lambda s=sym: _extract_index_df(ak.stock_zh_index_daily_tx(symbol=s), s, start_iso, end_iso) if hasattr(ak, "stock_zh_index_daily_tx") else []),
-            ("AK东财指数", lambda s=sym, a=ak_code: _extract_index_df(ak.index_zh_a_hist(symbol=a, period="daily", start_date=start_yyyymmdd, end_date=end_yyyymmdd), s, start_iso, end_iso) if hasattr(ak, "index_zh_a_hist") else []),
+            ("新浪直连日K", lambda s=sym, a=start_iso: _fetch_index_from_sina(s, a, end_iso)),
+            ("腾讯直连日K", lambda s=sym, a=start_iso: _fetch_index_from_tencent(s, a, end_iso)),
+            ("东财直连日K", lambda s=sym, a=start_str: _fetch_index_from_em_http(s, a, end_yyyymmdd)),
+            ("AK新浪指数", lambda s=sym, a=start_iso: _extract_index_df(ak.stock_zh_index_daily(symbol=s), s, a, end_iso) if hasattr(ak, "stock_zh_index_daily") else []),
+            ("AK腾讯指数", lambda s=sym, a=start_iso: _extract_index_df(ak.stock_zh_index_daily_tx(symbol=s), s, a, end_iso) if hasattr(ak, "stock_zh_index_daily_tx") else []),
+            ("AK东财指数", lambda s=sym, a=ak_code, st_d=start_str: _extract_index_df(ak.index_zh_a_hist(symbol=a, period="daily", start_date=st_d, end_date=end_yyyymmdd), s, _fmt_iso_date(st_d), end_iso) if hasattr(ak, "index_zh_a_hist") else []),
         ]
 
         for label, fn in pipeline:
@@ -893,7 +1014,7 @@ def sync_indices_daily_verbose(start_yyyymmdd: str, end_yyyymmdd: str) -> dict:
         if not rows:
             errors[sym] = " | ".join(sym_errs)
         all_rows.extend(rows)
-        time.sleep(0.1)
+        time.sleep(0.08)
 
     if all_rows:
         _INDEX_MEMORY_FALLBACK = list(all_rows)
@@ -902,10 +1023,11 @@ def sync_indices_daily_verbose(start_yyyymmdd: str, end_yyyymmdd: str) -> dict:
     db_error = ""
     if all_rows:
         try:
-            written = upsert_index_rows(all_rows)
+            with _DB_WRITE_LOCK:
+                written = upsert_index_rows(all_rows)
         except Exception as exc:
             db_error = f"{type(exc).__name__}: {exc}"
-            logger.exception("index_daily 写入 SQLite 失败（已启用内存兜底绘制）: %s", exc)
+            logger.exception("index_daily 写入 SQLite 失败: %s", exc)
 
     return {
         "written": written,
@@ -913,7 +1035,7 @@ def sync_indices_daily_verbose(start_yyyymmdd: str, end_yyyymmdd: str) -> dict:
         "sources": sources,
         "errors": errors,
         "db_error": db_error,
-        "range": f"{start_iso}~{end_iso}",
+        "range": f"{full_start_iso}~{end_iso}",
     }
 
 
@@ -922,132 +1044,106 @@ def sync_indices_daily(start_yyyymmdd: str, end_yyyymmdd: str) -> int:
 
 
 # ============================================================
-# 综合同步 / 历史回填 / 数据体检定向修复任务
+# 全自动增量留存与自愈编排器（免用户手动点击）
 # ============================================================
 
-def run_daily_after_hours_sync(lookback_days: int = 7) -> dict:
-    """盘后增量同步任务：补齐近 N 天 ETF 份额、ETF 日线成交额与三大指数收盘价。"""
-    _ensure_source_table()
-    now = datetime.now(ZoneInfo(TZ_NAME))
-    start_dt = now - timedelta(days=lookback_days)
-    start_str, end_str = start_dt.strftime("%Y%m%d"), now.strftime("%Y%m%d")
+def run_auto_sync_pipeline(days: int = 730, progress_cb=None) -> dict:
+    """
+    全自动端到端数据保障流水线（幂等、持久化、增量更新、绝不重复重拉）：
+    1. 清理历史异常/越界份额脏值
+    2. 三大指数自动补齐或增量更新（已最新直接跳过）
+    3. 9 只 ETF 日线 K 线自动补齐或增量更新（已最新直接跳过）
+    4. 上交所 ETF 份额自动按交易日历补洞或增量更新（已入库绝不重拉）
+    5. 深交所 ETF 份额自动拉取 Tushare 全量 / 当日快照 / 官方季报锚点（7 天缓存）
+    """
+    def _emit(pct: int, stage: str, msg: str):
+        if progress_cb:
+            progress_cb(pct, stage, msg)
 
-    kline_cnt = sync_etf_klines(start_str, end_str)
-    idx_res = sync_indices_daily_verbose(start_str, end_str)
+    ensure_meta_tables()
+    now_dt = datetime.now(ZoneInfo(TZ_NAME))
+    expected_price_date = _expected_latest_weekday(now_dt, 15, 25)
+    expected_share_date = _expected_latest_weekday(now_dt, 19, 30)
+    full_start_dt = now_dt - timedelta(days=days)
+    idx_start_str = (now_dt - timedelta(days=max(days, 1100))).strftime("%Y%m%d")
+    start_str, end_str = full_start_dt.strftime("%Y%m%d"), now_dt.strftime("%Y%m%d")
+    start_iso, end_iso = full_start_dt.strftime("%Y-%m-%d"), now_dt.strftime("%Y-%m-%d")
 
-    sse_rows = []
-    cur = start_dt
-    while cur <= now:
-        if cur.weekday() < 5:
-            sse_rows.extend(sync_sse_shares_for_date(cur.strftime("%Y%m%d"), retries=1))
-            time.sleep(0.3)
-        cur += timedelta(days=1)
-    sse_cnt = _record_share_rows_with_source(sse_rows, "sse_daily")
+    _emit(8, "cleanup", "正在校验本地历史库完整性...")
+    cleaned = cleanup_invalid_share_rows()
 
-    sz_stats = sync_szse_shares_range(start_str, end_str, enable_quarterly_fallback=False)
-    sz_cnt = sz_stats["tushare_rows"] + sz_stats["daily_rows"] + sz_stats["snapshot_rows"]
+    _emit(22, "indices", "正在自动校验/增量补齐三大指数日线...")
+    idx_res = sync_indices_daily_verbose(
+        idx_start_str, end_str, incremental=True, expected_latest_iso=expected_price_date,
+    )
 
+    _emit(42, "klines", "正在自动校验/增量更新 9 只 ETF 日线...")
+    kline_cnt = sync_etf_klines_incremental(start_str, end_str, expected_latest_iso=expected_price_date)
+
+    _emit(65, "sse_shares", "正在自动补齐上交所 ETF 缺失份额...")
+    sse_cnt = 0
+    sse_repaired_dates = 0
+    ts_token = os.getenv("TUSHARE_TOKEN", "").strip()
+    if ts_token:
+        with _conn() as conn:
+            sh_cov = conn.execute(
+                "SELECT code, COUNT(CASE WHEN source='tushare_daily' THEN 1 END), MAX(trade_date) FROM etf_share_source GROUP BY code"
+            ).fetchall()
+        sh_map = {str(r[0]).zfill(6): {"cnt": int(r[1]), "max_d": str(r[2] or "")[:10]} for r in sh_cov}
+        ts_sse_rows = []
+        for e in ETF_POOL:
+            if e["market"] != "sh":
+                continue
+            st = sh_map.get(e["code"], {"cnt": 0, "max_d": ""})
+            if st["cnt"] >= 300 and st["max_d"] >= expected_share_date:
+                continue
+            s_d = start_str if st["cnt"] < 300 or not st["max_d"] else (datetime.strptime(st["max_d"], "%Y-%m-%d") - timedelta(days=5)).strftime("%Y%m%d")
+            try:
+                ts_sse_rows.extend(_fetch_shares_from_tushare(e["code"], "sh", s_d, end_str, ts_token))
+            except Exception as exc:
+                logger.warning("Tushare 上交所 %s 失败: %s", e["code"], exc)
+        if ts_sse_rows:
+            sse_cnt = _record_share_rows_with_source(ts_sse_rows, "tushare_daily")
+
+    if sse_cnt == 0:
+        sse_rep = repair_missing_sse_dates(start_iso, end_iso, daily_recent_days=120)
+        sse_cnt = sse_rep["written_rows"]
+        sse_repaired_dates = sse_rep["fetched_dates"]
+
+    _emit(85, "szse_shares", "正在自动增量更新深交所 ETF 份额...")
+    sz_stats = sync_szse_shares_incremental(start_str, end_str, expected_latest_iso=expected_share_date)
+    sz_cnt = sz_stats["tushare_rows"] + sz_stats["daily_rows"] + sz_stats["snapshot_rows"] + sz_stats["quarterly_rows"]
+
+    now_str = datetime.now(ZoneInfo(TZ_NAME)).strftime("%Y-%m-%d %H:%M:%S")
+    set_sync_state("last_auto_sync_at", now_str)
+    if not get_sync_state("backfill_completed_at", ""):
+        set_sync_state("backfill_completed_at", now_str)
+
+    _emit(100, "done", "本地数据已就绪")
     return {
         "status": "ok",
-        "range": f"{start_str}~{end_str}",
-        "kline_rows": kline_cnt,
+        "cleaned_bad_rows": cleaned,
         "index_rows": idx_res["written"],
         "index_sources": idx_res["sources"],
+        "index_errors": idx_res["errors"],
+        "kline_rows": kline_cnt,
         "share_rows": sse_cnt + sz_cnt,
+        "sse_repaired_dates": sse_repaired_dates,
         "szse_notes": sz_stats["notes"],
-        "synced_at": now.strftime("%Y-%m-%d %H:%M:%S"),
+        "has_tushare_token": bool(ts_token),
+        "expected_price_date": expected_price_date,
+        "expected_share_date": expected_share_date,
+        "synced_at": now_str,
     }
+
+
+def run_daily_after_hours_sync(lookback_days: int = 7) -> dict:
+    return run_auto_sync_pipeline(days=max(730, lookback_days))
 
 
 def run_historical_backfill(days: int = 730, sample_weekly_before_days: int = 120) -> dict:
-    """
-    冷启动 2 年历史回填：
-    - 全部日线 K 线与三大指数全量日频回填（多源容错）
-    - 若配置 TUSHARE_TOKEN -> 一次性补齐全部 9 只 ETF 真日频
-    - 否则上交所按真实交易日历补齐（近120天逐日、更早按每周最后交易日）
-    - 深交所自动拉取最新快照 + 东方财富官方季报总份额锚点（严禁拿当日快照冒充历史）
-    """
-    _ensure_source_table()
-    cleaned = cleanup_invalid_share_rows()
-    now = datetime.now(ZoneInfo(TZ_NAME))
-    start_dt = now - timedelta(days=days)
-    start_str, end_str = start_dt.strftime("%Y%m%d"), now.strftime("%Y%m%d")
-    start_iso, end_iso = start_dt.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%d")
-
-    idx_res = sync_indices_daily_verbose(start_str, end_str)
-    kline_cnt = sync_etf_klines(start_str, end_str)
-
-    sse_cnt = 0
-    ts_token = os.getenv("TUSHARE_TOKEN", "").strip()
-    if ts_token:
-        sse_ts_rows = []
-        for e in ETF_POOL:
-            if e["market"] == "sh":
-                try:
-                    sse_ts_rows.extend(_fetch_shares_from_tushare(e["code"], "sh", start_str, end_str, ts_token))
-                except Exception as exc:
-                    logger.warning("Tushare 上交所 %s 失败: %s", e["code"], exc)
-        if sse_ts_rows:
-            sse_cnt = _record_share_rows_with_source(sse_ts_rows, "tushare_daily")
-
-    if sse_cnt == 0:
-        sse_rep = repair_missing_sse_dates(start_iso, end_iso, daily_recent_days=sample_weekly_before_days)
-        sse_cnt = sse_rep["written_rows"]
-
-    sz_stats = sync_szse_shares_range(start_str, end_str, enable_quarterly_fallback=True)
-    share_cnt = sse_cnt + sz_stats["tushare_rows"] + sz_stats["daily_rows"] + sz_stats["snapshot_rows"] + sz_stats["quarterly_rows"]
-
-    return {
-        "status": "backfill_complete",
-        "cleaned_bad_rows": cleaned,
-        "kline_rows": kline_cnt,
-        "index_rows": idx_res["written"],
-        "index_sources": idx_res["sources"],
-        "share_rows": share_cnt,
-        "szse_notes": sz_stats["notes"],
-        "synced_at": now.strftime("%Y-%m-%d %H:%M:%S"),
-    }
+    return run_auto_sync_pipeline(days=days)
 
 
 def run_data_repair(days: int = 730) -> dict:
-    """一键数据体检与定向修复（不重抓已完整的日期，仅补缺失 K 线、SSE 漏抓交易日、SZSE 官方季报锚点或 Tushare 全量日频）。"""
-    _ensure_source_table()
-    cleaned = cleanup_invalid_share_rows()
-    now = datetime.now(ZoneInfo(TZ_NAME))
-    start_dt = now - timedelta(days=days)
-    start_str, end_str = start_dt.strftime("%Y%m%d"), now.strftime("%Y%m%d")
-    start_iso, end_iso = start_dt.strftime("%Y-%m-%d"), now.strftime("%Y-%m-%d")
-
-    idx_res = sync_indices_daily_verbose(start_str, end_str)
-    kline_cnt = sync_etf_klines(start_str, end_str)
-
-    sse_rep = {"fetched_dates": 0, "written_rows": 0}
-    ts_token = os.getenv("TUSHARE_TOKEN", "").strip()
-    if ts_token:
-        ts_all = []
-        for e in ETF_POOL:
-            if e["market"] == "sh":
-                try:
-                    ts_all.extend(_fetch_shares_from_tushare(e["code"], "sh", start_str, end_str, ts_token))
-                except Exception as exc:
-                    logger.warning("Tushare 修复 %s 失败: %s", e["code"], exc)
-        if ts_all:
-            sse_rep["written_rows"] = _record_share_rows_with_source(ts_all, "tushare_daily")
-    if sse_rep["written_rows"] == 0:
-        sse_rep = repair_missing_sse_dates(start_iso, end_iso, daily_recent_days=120)
-
-    sz_stats = sync_szse_shares_range(start_str, end_str, enable_quarterly_fallback=True)
-    total_shares = sse_rep["written_rows"] + sz_stats["tushare_rows"] + sz_stats["daily_rows"] + sz_stats["snapshot_rows"] + sz_stats["quarterly_rows"]
-
-    return {
-        "status": "repair_complete",
-        "cleaned_bad_rows": cleaned,
-        "kline_rows": kline_cnt,
-        "index_rows": idx_res["written"],
-        "sse_repaired_dates": sse_rep["fetched_dates"],
-        "sse_written_rows": sse_rep["written_rows"],
-        "szse_notes": sz_stats["notes"],
-        "share_rows": total_shares,
-        "has_tushare_token": bool(ts_token),
-        "synced_at": now.strftime("%Y-%m-%d %H:%M:%S"),
-    }
+    return run_auto_sync_pipeline(days=days)
