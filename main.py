@@ -12,13 +12,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from analytics import build_history_payload, build_intraday_analysis
+from analytics import audit_data_quality, build_history_payload, build_intraday_analysis
 from config import BASE_DIR, INDEX_POOL, TZ_NAME
 from database import get_conn, init_db
 from fetcher import (
     fetch_intraday_snapshot,
     get_memory_index_rows,
     run_daily_after_hours_sync,
+    run_data_repair,
     run_historical_backfill,
     sync_indices_daily_verbose,
 )
@@ -98,7 +99,6 @@ def _auto_repair_missing_indices():
 async def lifespan(app: FastAPI):
     init_db()
     threading.Thread(target=_auto_repair_missing_indices, daemon=True).start()
-    # 周一至周五 19:30（首轮盘后更新）与 08:40（次日盘前查漏补缺）
     scheduler.add_job(_scheduled_daily_job, CronTrigger(day_of_week="mon-fri", hour=19, minute=30))
     scheduler.add_job(_scheduled_daily_job, CronTrigger(day_of_week="mon-fri", hour=8, minute=40))
     scheduler.start()
@@ -146,7 +146,6 @@ async def api_radar_snapshot(
     vol_mult: float = Query(1.8, ge=1.0, le=10.0),
     cooldown_min: int = Query(8, ge=1, le=60),
 ):
-    """盘中纯高信号异动雷达接口：仅监控急拉、急跌、高位滞涨、冲高破均线。"""
     code_list = [c.strip() for c in codes.split(",") if c.strip()]
     return await build_radar_snapshot(
         codes=code_list,
@@ -160,7 +159,6 @@ async def api_radar_snapshot(
 
 @app.get("/api/intraday")
 async def api_intraday():
-    """盘中实时接口（5秒内存缓存）：返回9只ETF折算放量倍率、护盘告警与3大指数快照。"""
     now_ts = time.time()
     if _intraday_cache["data"] and (now_ts - _intraday_cache["ts"] < 5.0):
         return _intraday_cache["data"]
@@ -172,12 +170,17 @@ async def api_intraday():
     return result
 
 
+@app.get("/api/data-quality")
+def api_data_quality(range_key: str = Query("2y", pattern="^(6m|1y|2y|all)$")):
+    """返回 9 只国家队核心 ETF 的份额完整度、K 线完整度与数据源体检报告。"""
+    return audit_data_quality(range_key=range_key)
+
+
 @app.get("/api/history")
 def api_history(
     range_key: str = Query("2y", pattern="^(6m|1y|2y|all)$"),
     code: str = Query("ALL"),
 ):
-    """历史走势接口：若检测到三大指数历史缺失，当场自动触发新浪/腾讯/东财多源补齐并附带诊断信息。"""
     payload = build_history_payload(
         range_key=range_key,
         focus_code=code,
@@ -201,7 +204,6 @@ def api_history(
 
 @app.post("/api/sync/indices")
 def api_sync_indices(days: int = 1100):
-    """快速单独补齐三大指数近 N 天日线（约 1 秒，返回详细数据源与错误诊断）。"""
     res = _run_index_repair(days=days, force=True)
     return {
         "status": "ok" if res.get("fetched_rows", 0) > 0 else "error",
@@ -214,9 +216,29 @@ def api_sync_indices(days: int = 1100):
     }
 
 
+@app.post("/api/sync/repair-etfs")
+def api_sync_repair_etfs(background_tasks: BackgroundTasks, days: int = 730):
+    """定向体检修复：清理异常值、补齐上交所漏抓日、为深交所拉取官方季报锚点（或 Tushare 全量日频）。"""
+    if _sync_lock["running"]:
+        return {"status": "already_running", "task_type": _sync_lock["task_type"]}
+
+    def _task():
+        _sync_lock["running"] = True
+        _sync_lock["task_type"] = "repair"
+        try:
+            _sync_lock["last_result"] = run_data_repair(days=days)
+        except Exception as exc:
+            logger.exception("ETF 数据体检修复异常: %s", exc)
+            _sync_lock["last_result"] = {"status": "error", "error": str(exc)}
+        finally:
+            _sync_lock["running"] = False
+
+    background_tasks.add_task(_task)
+    return {"status": "started", "message": "正在后台执行 ETF 数据体检与定向修复（约 15-45 秒）..."}
+
+
 @app.post("/api/sync/daily")
 def api_sync_daily(background_tasks: BackgroundTasks):
-    """手动触发盘后增量同步。"""
     if _sync_lock["running"]:
         return {"status": "already_running", "task_type": _sync_lock["task_type"]}
     background_tasks.add_task(_scheduled_daily_job)
@@ -225,7 +247,6 @@ def api_sync_daily(background_tasks: BackgroundTasks):
 
 @app.post("/api/sync/backfill")
 def api_sync_backfill(background_tasks: BackgroundTasks, days: int = 730):
-    """冷启动：后台回填近 2 年历史数据（约需 1-2 分钟）。"""
     if _sync_lock["running"]:
         return {"status": "already_running", "task_type": _sync_lock["task_type"]}
 

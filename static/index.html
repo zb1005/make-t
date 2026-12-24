@@ -51,6 +51,8 @@
     button:hover, a.nav-link:hover { border-color: var(--blue); color: #fff; }
     button.primary { background: #1d4ed8; border-color: #2563eb; color: #fff; }
     button.primary:hover { background: #2563eb; }
+    button.warn-btn { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.55); color: #fcd34d; }
+    button.warn-btn:hover { background: rgba(245,158,11,0.28); color: #fff; }
     a.nav-link.radar-cta { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.55); color: #fca5a5; }
     a.nav-link.radar-cta:hover { background: rgba(239,68,68,0.28); color: #fff; }
     button.active { background: rgba(56,189,248,0.2); border-color: var(--blue); color: var(--blue); }
@@ -69,11 +71,14 @@
     }
     .idx-warn-bar {
       display: none; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
-      padding: 8px 12px; border-radius: 8px; margin-bottom: 10px;
+      padding: 8px 12px; border-radius: 8px; margin-bottom: 8px;
       background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.45);
       color: #fcd34d; font-size: 12px;
     }
     .idx-warn-bar.show { display: flex; }
+    .idx-warn-bar.danger {
+      background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.5); color: #fca5a5;
+    }
 
     .kpi-grid {
       display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px;
@@ -130,6 +135,9 @@
     }
     .pill-surge { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
     .pill-normal { background: rgba(148,163,184,0.15); color: var(--muted); }
+    .pill-dq-COMPLETE { background: rgba(16,185,129,0.18); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.4); }
+    .pill-dq-PARTIAL, .pill-dq-QUARTERLY_PLUS_DAILY { background: rgba(245,158,11,0.18); color: #fcd34d; border: 1px solid rgba(245,158,11,0.45); }
+    .pill-dq-SNAPSHOT_ONLY, .pill-dq-MISSING { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.45); }
     .sync-toast { color: var(--amber); font-size: 12px; }
   </style>
 </head>
@@ -147,6 +155,7 @@
       <span id="sync-status-text" class="sync-toast"></span>
       <a class="nav-link radar-cta" href="/radar">⚡ 盘中急拉/急跌/滞涨雷达 →</a>
       <button onclick="pollIntradayMonitor(true)">刷新盘中快照</button>
+      <button id="btn-repair-etf" class="warn-btn" onclick="triggerRepairEtfs()">体检修复缺失ETF</button>
       <button id="btn-sync-idx" onclick="triggerIndicesSync()">补齐三大指数</button>
       <button onclick="triggerDailySync()">盘后增量同步</button>
       <button id="btn-backfill" class="primary" onclick="triggerBackfill()">回填近2年历史</button>
@@ -194,7 +203,7 @@
         <span style="margin: 0 4px; color: var(--border);">|</span>
         <button id="btn-left-water" class="active" onclick="setLeftMetric('water')">左轴：水位(%)</button>
         <button id="btn-left-shares" onclick="setLeftMetric('shares')">左轴：份额(亿份)</button>
-        <button id="btn-reset-focus" style="display:none;" onclick="selectFocus('ALL')">返回9只综合视图</button>
+        <button id="btn-reset-focus" style="display:none;" onclick="selectFocus('ALL')">返回综合视图</button>
       </div>
       <div class="ctrl-group">
         <label class="chk-label"><input type="checkbox" id="chk-hs300" checked onchange="renderCharts()" /><span class="dot" style="background:#38bdf8"></span>沪深300</label>
@@ -215,17 +224,25 @@
       <button onclick="triggerIndicesSync()">立即补齐三大指数</button>
     </div>
 
+    <div id="dq-warn-bar" class="idx-warn-bar">
+      <span id="dq-warn-text"></span>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button id="btn-switch-shares-tip" style="display:none;" onclick="setLeftMetric('shares')">切至「左轴：份额(亿份)」</button>
+        <button onclick="triggerRepairEtfs()">体检修复缺失ETF</button>
+      </div>
+    </div>
+
     <div id="main-chart"></div>
     <div id="flow-chart"></div>
 
-    <div style="margin-top: 8px; color: var(--muted); font-size: 12px;">Z-Score 自动识别的大流入托举点与异常赎回点（点击卡片高亮定位）：</div>
+    <div style="margin-top: 8px; color: var(--muted); font-size: 12px;">Z-Score 自动识别的大流入托举点与异常赎回点（点击卡片高亮定位；已自动屏蔽缺口期/季报跨期假脉冲）：</div>
     <div id="signals-strip" class="signals-strip"></div>
   </div>
 
   <div class="card table-wrap">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
       <div style="font-weight:700; font-size:14px;">9 只国家队核心控盘宽基 ETF 实时监控矩阵（点击任意一行穿透查看单只历史走势）</div>
-      <div style="color:var(--muted); font-size:12px;">红底高亮 = 折算全天成交额 ≥ 20日均额 1.8 倍</div>
+      <div style="color:var(--muted); font-size:12px;">红底高亮 = 折算全天 ≥ 20日均额 1.8x · 「份额完整度」标记数据是否齐备</div>
     </div>
     <table>
       <thead>
@@ -239,11 +256,12 @@
           <th>折算放量倍率</th>
           <th>最新总份额</th>
           <th>估算汇金占比</th>
+          <th>份额完整度</th>
           <th>量能状态</th>
         </tr>
       </thead>
       <tbody id="etf-table-body">
-        <tr><td colspan="10" style="text-align:center; color:var(--muted);">正在加载实时数据...</td></tr>
+        <tr><td colspan="11" style="text-align:center; color:var(--muted);">正在加载实时数据...</td></tr>
       </tbody>
     </table>
   </div>
@@ -274,17 +292,18 @@
     water_level: [62.5, 68.0, 74.2, 76.5, 83.4, 79.1, 82.0, 56.4, 28.5, 42.0, 64.8, 74.2, 74.8],
     total_shares_yi: [2480, 2720, 3050, 3190, 3540, 3360, 3490, 2410, 1280, 1890, 2860, 3310, 3345],
     net_flow_yi: [380, 95, 210, 85, 520, -65, 110, -340, -490, 145, 460, 310, 125],
+    breadth_total: 9,
     indices: {
       sh000300: [3311, 3677, 3351, 3934, 3589, 4120, 4180, 4390, 4495, 4180, 3990, 3985, 3954],
       sz399006: [1667, 1864, 1615, 2141, 1807, 2320, 2410, 2680, 2910, 2560, 2380, 2310, 2231],
       sh000688: [718,  748,  672,  988,  892,  1120, 1185, 1410, 1590, 1420, 1345, 1329, 1280]
     },
     signals: [
-      { date: "2024-02-06", type: "inflow",  label: "托举 +380亿", net_flow_yi: 380, z_score: 2.9, breadth: 8 },
-      { date: "2025-04-07", type: "inflow",  label: "托举 +520亿", net_flow_yi: 520, z_score: 3.4, breadth: 9 },
-      { date: "2026-06-30", type: "outflow", label: "赎回 -490亿", net_flow_yi: -490, z_score: -3.1, breadth: 1 },
-      { date: "2026-11-27", type: "inflow",  label: "托举 +460亿", net_flow_yi: 460, z_score: 2.8, breadth: 9 },
-      { date: "2026-12-18", type: "inflow",  label: "托举 +310亿", net_flow_yi: 310, z_score: 2.3, breadth: 8 }
+      { date: "2024-02-06", type: "inflow",  label: "托举 +380亿", net_flow_yi: 380, z_score: 2.9, breadth: 8, breadth_total: 9 },
+      { date: "2025-04-07", type: "inflow",  label: "托举 +520亿", net_flow_yi: 520, z_score: 3.4, breadth: 9, breadth_total: 9 },
+      { date: "2026-06-30", type: "outflow", label: "赎回 -490亿", net_flow_yi: -490, z_score: -3.1, breadth: 1, breadth_total: 9 },
+      { date: "2026-11-27", type: "inflow",  label: "托举 +460亿", net_flow_yi: 460, z_score: 2.8, breadth: 9, breadth_total: 9 },
+      { date: "2026-12-18", type: "inflow",  label: "托举 +310亿", net_flow_yi: 310, z_score: 2.3, breadth: 8, breadth_total: 9 }
     ]
   };
 
@@ -329,7 +348,6 @@
   function selectFocus(code) {
     currentFocus = code;
     document.getElementById("btn-reset-focus").style.display = code === "ALL" ? "none" : "inline-block";
-    document.getElementById("kpi-focus-label").textContent = code === "ALL" ? "9只宽基综合" : `单只穿透: ${code}`;
     document.querySelectorAll("#etf-table-body tr").forEach(tr => {
       tr.classList.toggle("row-selected", tr.dataset.code === code);
     });
@@ -344,11 +362,7 @@
       return;
     }
     const idx = data.indices || {};
-    const required = [
-      ["sh000300", "沪深300"],
-      ["sz399006", "创业板指"],
-      ["sh000688", "科创50"]
-    ];
+    const required = [["sh000300", "沪深300"], ["sz399006", "创业板指"], ["sh000688", "科创50"]];
     const missing = required.filter(([k]) => !Array.isArray(idx[k]) || idx[k].length === 0).map(([, n]) => n);
     const dbg = data.index_debug || {};
     if (missing.length === 0) {
@@ -358,12 +372,50 @@
     let detail = `缺失指数历史曲线：${missing.join("、")}`;
     if (dbg.db_error) detail += ` | SQLite异常: ${dbg.db_error}`;
     const errKeys = Object.keys(dbg.errors || {});
-    if (errKeys.length) {
-      const sample = dbg.errors[errKeys[0]];
-      detail += ` | 接口报错: ${sample.slice(0, 120)}`;
-    }
+    if (errKeys.length) detail += ` | 接口报错: ${dbg.errors[errKeys[0]].slice(0, 120)}`;
     txt.textContent = `⚠ ${detail}`;
     bar.classList.add("show");
+  }
+
+  function updateDqWarnBar(data) {
+    const bar = document.getElementById("dq-warn-bar");
+    const txt = document.getElementById("dq-warn-text");
+    const switchBtn = document.getElementById("btn-switch-shares-tip");
+    bar.classList.remove("show", "danger");
+    switchBtn.style.display = "none";
+    if (!data || data.isDemo) return;
+
+    const msgs = [];
+    let isDanger = false;
+
+    if (data.focus_code === "ALL") {
+      const excl = data.excluded_codes || [];
+      if (excl.length > 0) {
+        const names = excl.map(x => `${x.name}(${x.code}:${x.label})`).join("、");
+        msgs.push(`综合口径已自动剔除历史日频不全标的：${names}（当前按完整口径 ${(data.included_codes || []).length}/9 只计算，避免跳变污染水位与托举信号）。点击「体检修复缺失ETF」可补齐官方季报锚点；如需深交所全量历史日频，请配置 TUSHARE_TOKEN 环境变量后重跑。`);
+      }
+    } else {
+      const dq = data.focus_dq || {};
+      if (dq.status === "SNAPSHOT_ONLY" || dq.status === "MISSING") {
+        isDanger = true;
+        msgs.push(`⚠ ${dq.name || data.focus_code} 当前份额历史不全（${dq.label || "仅快照"}），已不再将缺失期伪造为 5% 地板。请点击「体检修复缺失ETF」写入东财官方季报总份额锚点，或配置 TUSHARE_TOKEN 拉取深交所全量日频。`);
+      } else if (dq.status === "QUARTERLY_PLUS_DAILY") {
+        msgs.push(`ℹ ${dq.name || data.focus_code} 当前采用「官方季报期末总份额阶梯（${dq.quarterly_anchors}期）+ 最新日快照（${dq.daily_days}日）」展示，跨季过渡已屏蔽假单日净申赎柱；配置 TUSHARE_TOKEN 可升级为全量日频。`);
+      } else if (dq.status === "PARTIAL") {
+        msgs.push(`⚠ ${dq.name || data.focus_code} 历史份额存在最大 ${dq.max_gap_days} 天缺口，建议点击「体检修复缺失ETF」定向补洞。`);
+      }
+    }
+
+    if (data.wl_capped && leftMetric === "water") {
+      msgs.push(`当前标的总份额超过静态锚点(${data.anchor_yi_used}亿份)×1.25，水位线触顶 100% 掩盖真实波动，建议切至「左轴：份额(亿份)」查看真实变动。`);
+      switchBtn.style.display = "inline-flex";
+    }
+
+    if (msgs.length > 0) {
+      txt.textContent = msgs.join("  |  ");
+      bar.classList.add("show");
+      if (isDanger) bar.classList.add("danger");
+    }
   }
 
   async function loadHistoryFromBackend(rangeKey = "2y", focusCode = "ALL") {
@@ -378,9 +430,20 @@
       } else {
         historyCache = data;
         badge.className = "badge live";
-        badge.textContent = `SQLite 真实数据 (${data.dates.length} 交易日)`;
+        const inclCnt = (data.included_codes || []).length;
+        const dqSuffix = focusCode === "ALL" && inclCnt < 9 ? ` · 完整日频 ${inclCnt}/9 只` : "";
+        badge.textContent = `SQLite 真实数据 (${data.dates.length} 交易日${dqSuffix})`;
+      }
+      const focusEl = document.getElementById("kpi-focus-label");
+      if (focusCode === "ALL") {
+        const cnt = (historyCache.included_codes || []).length || 9;
+        focusEl.textContent = cnt < 9 ? `${cnt}只完整日频综合` : "9只宽基综合";
+      } else {
+        const dq = historyCache.focus_dq || {};
+        focusEl.textContent = `单只穿透: ${dq.name || focusCode}`;
       }
       updateIndexWarnBar(historyCache);
+      updateDqWarnBar(historyCache);
       renderHistoryKPIs(historyCache);
       renderCharts();
       renderSignalChips(historyCache);
@@ -390,6 +453,7 @@
       badge.className = "badge warn";
       badge.textContent = "后端离线 · 演示模式";
       updateIndexWarnBar(historyCache);
+      updateDqWarnBar(historyCache);
       renderHistoryKPIs(historyCache);
       renderCharts();
       renderSignalChips(historyCache);
@@ -398,21 +462,31 @@
 
   function renderHistoryKPIs(data) {
     if (!data || !data.dates.length) return;
+    const findLastValid = (arr) => {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        if (arr[i] !== null && arr[i] !== undefined && !Number.isNaN(arr[i])) return i;
+      }
+      return -1;
+    };
+    const wlIdx = findLastValid(data.water_level || []);
+    const shIdx = findLastValid(data.total_shares_yi || []);
     const lastIdx = data.dates.length - 1;
-    const wl = data.water_level[lastIdx];
-    const sh = data.total_shares_yi[lastIdx];
+    const wl = wlIdx >= 0 ? data.water_level[wlIdx] : null;
+    const sh = shIdx >= 0 ? data.total_shares_yi[shIdx] : null;
     const fl = data.net_flow_yi[lastIdx];
 
     const wlEl = document.getElementById("kpi-water");
-    wlEl.textContent = `${wl.toFixed(1)}%`;
-    wlEl.className = "card-value " + (wl >= 70 ? "up" : wl <= 25 ? "down" : "");
+    wlEl.textContent = wl !== null ? `${wl.toFixed(1)}%` : "--%";
+    wlEl.className = "card-value " + (wl !== null && wl >= 70 ? "up" : wl !== null && wl <= 25 ? "down" : "");
 
     const wlMeta = document.getElementById("kpi-water-meta");
-    if (wl >= 70) wlMeta.textContent = "处于 70%+ 高控盘托底区（政策安全垫扎实）";
+    if (wl === null) wlMeta.textContent = "当前无有效历史份额数据";
+    else if (data.wl_capped) wlMeta.textContent = "⚠ 总份额高于静态锚点，水位触顶（请看左轴份额）";
+    else if (wl >= 70) wlMeta.textContent = "处于 70%+ 高控盘托底区（政策安全垫扎实）";
     else if (wl <= 25) wlMeta.textContent = "跌至 25% 以下低水位区（注意右侧移动止盈）";
     else wlMeta.textContent = "处于中性震荡水位区（结合大盘量价与扩围宽度观察）";
 
-    document.getElementById("kpi-shares").textContent = `${sh.toFixed(1)} 亿份`;
+    document.getElementById("kpi-shares").textContent = sh !== null ? `${sh.toFixed(1)} 亿份` : "-- 亿份";
     const flowMeta = document.getElementById("kpi-flow-meta");
     flowMeta.innerHTML = `最新交易日 (${data.dates[lastIdx]}) 估算净申赎：<span class="${clsByNum(fl)}" style="font-weight:700;">${fl >= 0 ? "+" : ""}${fl.toFixed(2)} 亿元</span>`;
   }
@@ -420,6 +494,7 @@
   function renderCharts() {
     if (!historyCache) return;
     const data = historyCache;
+    updateDqWarnBar(data);
     const isWater = leftMetric === "water";
     const leftData = isWater ? data.water_level : data.total_shares_yi;
     const leftName = isWater ? "国家队推算水位(%)" : "ETF合计份额(亿份)";
@@ -433,7 +508,7 @@
 
     const markPoints = filteredSignals.map(s => {
       const idx = data.dates.indexOf(s.date);
-      if (idx === -1) return null;
+      if (idx === -1 || leftData[idx] === null || leftData[idx] === undefined) return null;
       return {
         name: s.label,
         coord: [s.date, leftData[idx]],
@@ -450,7 +525,8 @@
         type: "line",
         yAxisIndex: 0,
         smooth: 0.2,
-        showSymbol: false,
+        showSymbol: leftData.filter(x => x !== null).length <= 5,
+        connectNulls: false,
         lineStyle: { width: 2.5, color: "#f87171" },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
@@ -517,6 +593,7 @@
           name: isWater ? "水位(%)" : "份额(亿份)",
           min: isWater ? 0 : "dataMin",
           max: isWater ? 100 : undefined,
+          scale: !isWater,
           axisLabel: { color: "#94a3b8" },
           splitLine: { lineStyle: { color: "#1e293b" } }
         },
@@ -577,7 +654,7 @@
     box.innerHTML = sigs.map(s => `
       <div class="sig-chip ${s.type}" onclick="highlightDate('${s.date}')">
         <div class="sig-date">${s.date} · Z=${s.z_score}</div>
-        <div class="sig-val ${s.type === 'inflow' ? 'up' : 'down'}">${s.label} (${s.breadth}/9 扩围)</div>
+        <div class="sig-val ${s.type === 'inflow' ? 'up' : 'down'}">${s.label} (${s.breadth}/${s.breadth_total || data.breadth_total || 9} 扩围)</div>
       </div>
     `).join("");
   }
@@ -615,7 +692,10 @@
         `整体折算倍率：<strong class="${live.aggregate_surge_ratio >= 1.8 ? 'up' : ''}">${live.aggregate_surge_ratio}x</strong> · 放量异动：<strong>${live.surge_count}/9</strong> 只`;
 
       const tbody = document.getElementById("etf-table-body");
-      tbody.innerHTML = (live.etfs || []).map(e => `
+      tbody.innerHTML = (live.etfs || []).map(e => {
+        const dqStatus = e.dq_status || "UNKNOWN";
+        const dqTip = e.dq_first_date ? `覆盖区间: ${e.dq_first_date} ~ ${e.dq_last_date}` : "尚无有效份额记录";
+        return `
         <tr data-code="${e.code}"
             class="${e.is_surge ? 'row-surge-highlight' : ''} ${currentFocus === e.code ? 'row-selected' : ''}"
             onclick="selectFocus('${e.code}')">
@@ -628,9 +708,10 @@
           <td class="${e.is_surge ? 'up' : ''}" style="font-weight:700;">${Number(e.surge_ratio).toFixed(2)}x</td>
           <td>${e.latest_shares_yi ? Number(e.latest_shares_yi).toFixed(2) + "亿份" : "待回填"}</td>
           <td>${e.est_huijin_pct ? Number(e.est_huijin_pct).toFixed(1) + "%" : "--"}</td>
+          <td title="${dqTip}"><span class="pill pill-dq-${dqStatus}">${e.dq_label || "--"}</span></td>
           <td>${e.is_surge ? '<span class="pill pill-surge">放量托举</span>' : '<span class="pill pill-normal">平稳</span>'}</td>
-        </tr>
-      `).join("");
+        </tr>`;
+      }).join("");
 
       clearTimeout(intradayTimer);
       intradayTimer = setTimeout(() => pollIntradayMonitor(false), live.is_trading ? 15000 : 60000);
@@ -640,6 +721,15 @@
       clearTimeout(intradayTimer);
       intradayTimer = setTimeout(() => pollIntradayMonitor(false), 30000);
     }
+  }
+
+  async function triggerRepairEtfs() {
+    const btn = document.getElementById("btn-repair-etf");
+    if (btn) btn.disabled = true;
+    const res = await fetch(`${API_BASE}/api/sync/repair-etfs?days=730`, { method: "POST" });
+    const info = await res.json();
+    document.getElementById("sync-status-text").textContent = info.message || "正在体检修复缺失ETF...";
+    watchSyncStatus();
   }
 
   async function triggerIndicesSync() {
@@ -692,11 +782,14 @@
         } else {
           clearInterval(syncPollTimer);
           document.getElementById("btn-backfill").disabled = false;
+          const rBtn = document.getElementById("btn-repair-etf");
+          if (rBtn) rBtn.disabled = false;
           const r = st.last_result || {};
           if (r.status === "error") {
             el.textContent = `同步出错: ${r.error}`;
           } else {
-            el.textContent = `同步完成：份额 ${r.share_rows || 0} 条 · 指数 ${r.index_rows || 0} 条`;
+            const note = Array.isArray(r.szse_notes) && r.szse_notes.length ? ` · ${r.szse_notes.join(" / ")}` : "";
+            el.textContent = `完成：份额 ${r.share_rows || 0} 条 · K线 ${r.kline_rows || 0} 条 · 指数 ${r.index_rows || 0} 条${note}`;
             loadHistoryFromBackend(currentRange, currentFocus);
             pollIntradayMonitor(false);
           }
