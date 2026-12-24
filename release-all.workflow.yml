@@ -69,14 +69,28 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Android APK
+      - name: Build Android APK (Fixed Release Signing when Secrets Configured)
         working-directory: android
-        run: gradle assembleDebug --no-daemon
-
-      - name: Prepare APK file
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk ETF-Monitor-Android.apk
-          ls -lh ETF-Monitor-Android.apk
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "Fixed Release Keystore detected -> building signed Release APK (supports overwrite upgrade)"
+            KS_FILE="${{ github.workspace }}/android/app/release.keystore"
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$KS_FILE"
+            export ANDROID_KEYSTORE_PATH="$KS_FILE"
+            gradle assembleRelease --no-daemon
+            rm -f "$KS_FILE"
+            cp app/build/outputs/apk/release/app-release.apk ../ETF-Monitor-Android.apk
+          else
+            echo "::warning::未配置固定签名 Secrets（ANDROID_KEYSTORE_BASE64），本次回退为 Debug 临时签名"
+            gradle assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../ETF-Monitor-Android.apk
+          fi
+          ls -lh ../ETF-Monitor-Android.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
@@ -114,7 +128,7 @@ jobs:
           cat << 'EOF' > release_notes.md
           ### 直接下载使用
           - **Windows 电脑版**：下载 `ETF-Monitor-Windows.exe`，双击直接打开（免装 Python，历史 SQLite 自动留存在同目录）。
-          - **Android 手机版**：下载 `ETF-Monitor-Android.apk` 安装（纯手机流量直连，免梯子、免云服务器，内置离线 ECharts 与本地 SQLite）。
+          - **Android 手机版**：下载 `ETF-Monitor-Android.apk` 安装（纯手机流量直连，免梯子、免云服务器，内置离线 ECharts 与本地 SQLite；已支持固定签名无缝覆盖升级，保留手机本地历史数据）。
 
           ### 本版亮点
           - 100% 免 API 密钥多源直连，支持 1m / 5m / 日K / 周K / 月K 周期切换与自定义均线（MA）。

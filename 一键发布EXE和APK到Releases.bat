@@ -27,7 +27,7 @@ if %errorlevel%==0 (
     exit /b 0
 )
 
-git commit -m "ci: fix workflow yaml indentation and add --repo for GitHub Releases"
+git commit -m "ci: enable fixed Android release signing via GitHub Secrets"
 git push
 
 if %errorlevel% neq 0 (
@@ -39,8 +39,8 @@ if %errorlevel% neq 0 (
 
 echo.
 echo ============================================================
-echo   修复后的云端流水线已推送并自动开始打包！
-echo   约 3~5 分钟后打开以下页面即可同时下载 EXE 和 APK：
+echo   固定签名云端流水线已同步并触发构建！
+echo   约 3~5 分钟后打开以下页面即可下载最新版 EXE 和 APK：
 echo   https://github.com/zb1005/make-t/releases
 echo ============================================================
 pause

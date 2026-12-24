@@ -11,6 +11,21 @@ env/
 *.db-shm
 *.db-wal
 
+# 本地打包与桌面快捷方式产物
+/build/
+/dist/
+/assets/
+*.spec
+*.lnk
+
+# Android 固定签名私钥与导出凭证（绝不提交到 Git）
+android/signing/
+*.jks
+*.keystore
+*.p12
+*.pem
+github-secrets.txt
+
 # 日志与临时文件
 *.log
 .env
