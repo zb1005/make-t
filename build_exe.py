@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -20,10 +21,22 @@ from pathlib import Path
 from setup_desktop import create_app_icon
 
 
+def _ensure_utf8_stdio() -> None:
+    """防止英文版 Windows CI（默认 cp1252）输出非 ASCII 字符时抛出 UnicodeEncodeError。"""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="构建 ETF监控终端 Windows EXE")
-    parser.add_argument("--onedir", action="store_true", help="按目录模式打包（默认单文件 --onefile）")
-    parser.add_argument("--name", default="ETF-Monitor-Windows", help="输出 EXE 名称")
+    _ensure_utf8_stdio()
+
+    parser = argparse.ArgumentParser(description="Build ETF Monitor Windows EXE")
+    parser.add_argument("--onedir", action="store_true", help="Build as directory bundle (default: --onefile)")
+    parser.add_argument("--name", default="ETF-Monitor-Windows", help="Output EXE name")
     args = parser.parse_args()
 
     project_dir = Path(__file__).resolve().parent
@@ -64,11 +77,15 @@ def main() -> None:
         str(project_dir / "desktop_app.py"),
     ]
 
-    print(f"开始构建 Windows 客户端 ({mode_flag} --noconsole)...")
-    subprocess.run(cmd, cwd=str(project_dir), check=True)
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+
+    print(f"Building Windows client ({mode_flag} --noconsole)...", flush=True)
+    subprocess.run(cmd, cwd=str(project_dir), env=env, check=True)
     out = project_dir / "dist" / (f"{args.name}/{args.name}.exe" if args.onedir else f"{args.name}.exe")
     print("\n" + "=" * 64)
-    print(f"构建完成：{out}")
+    print(f"Build complete: {out}")
     print("=" * 64)
 
 
