@@ -29,7 +29,6 @@
     }
     body { padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
 
-    /* 顶部吸顶栏 */
     .topbar {
       position: sticky; top: 0; z-index: 40;
       background: rgba(8, 13, 24, 0.94); backdrop-filter: blur(8px);
@@ -54,6 +53,7 @@
     }
     button.active { background: rgba(56,189,248,0.2); border-color: var(--blue); color: var(--blue); }
     button.on { background: rgba(16,185,129,0.18); border-color: var(--green); color: var(--green); }
+    button.surge-only { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.65); color: #fca5a5; }
     button.icon-btn { padding: 5px 8px; font-size: 12px; }
 
     .page { display: none; padding: 10px 10px 16px; }
@@ -70,7 +70,6 @@
     .card-hd h2 { font-size: 13px; font-weight: 700; }
     .sub-muted { color: var(--muted); font-size: 11px; }
 
-    /* 外围横向滚动条 */
     .ov-wrap { margin-bottom: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; }
     .ov-scroll { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
     .ov-scroll::-webkit-scrollbar { display: none; }
@@ -83,7 +82,6 @@
     .ov-hint.STRONG { color: #6ee7b7; }
     .ov-hint.NEUTRAL { color: #fcd34d; }
 
-    /* 参数抽屉 */
     .cfg-panel {
       display: none; background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
       padding: 10px; margin-bottom: 10px;
@@ -96,7 +94,6 @@
       border-radius: 6px; padding: 6px 8px; font-size: 12px;
     }
 
-    /* 图表与指标工具条 */
     .row-between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
     .btn-group { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 
@@ -128,7 +125,6 @@
     .sub-badge.expand-green { background: rgba(16,185,129,0.12); color: #94a3b8; }
     .sub-chart { width: 100%; height: 104px; }
 
-    /* 自选 ETF 移动端双列卡片 */
     .add-row { display: flex; gap: 6px; margin-bottom: 8px; }
     .add-row input {
       flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--border);
@@ -157,7 +153,6 @@
     .sig-VWAP_BREAKDOWN { background: rgba(167,139,250,0.24); color: #ddd6fe; }
     .sig-IDLE { background: rgba(148,163,184,0.12); color: var(--muted); }
 
-    /* 警报流 & 五档盘口分段面板 */
     .seg-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
     .seg-btn { padding: 7px; border-radius: 7px; font-size: 12px; font-weight: 700; }
     .alert-feed { display: flex; flex-direction: column; gap: 7px; max-height: 320px; overflow-y: auto; }
@@ -174,7 +169,6 @@
     .ob-bar-fill { height: 100%; border-radius: 3px; }
     .ob-sep { height: 1px; background: var(--border); margin: 5px 0; }
 
-    /* 国家队页面样式 */
     .nt-banner {
       padding: 9px 11px; border-radius: 9px; margin-bottom: 10px;
       background: var(--panel); border: 1px solid var(--border); font-size: 12px;
@@ -217,7 +211,6 @@
     }
     .sig-chip.outflow { border-left-color: var(--green); }
 
-    /* 底部原生导航栏 */
     .bottom-nav {
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
       background: rgba(10, 16, 29, 0.97); backdrop-filter: blur(10px);
@@ -238,7 +231,6 @@
     .down { color: var(--green); }
     .flat { color: var(--muted); }
 
-    /* 顶部弹出异动 Toast */
     .toast-stack {
       position: fixed; top: 54px; left: 10px; right: 10px; z-index: 999;
       display: flex; flex-direction: column; gap: 7px; pointer-events: none;
@@ -263,9 +255,9 @@
     <span class="pill live" id="top-pill">连接中...</span>
   </div>
   <div class="tb-right" id="radar-top-actions">
-    <button id="btn-voice" class="icon-btn on" onclick="toggleVoice()" title="语音播报">🔊</button>
+    <button id="btn-sound" class="on" onclick="toggleSound()" title="总声音提醒开关">🔊 响铃</button>
     <button id="btn-wake" class="icon-btn" onclick="toggleKeepAwake()" title="屏幕常亮">☀️</button>
-    <button class="icon-btn" onclick="toggleCfg()" title="阈值设置">⚙️</button>
+    <button class="icon-btn" onclick="toggleCfg()" title="阈值与声音设置">⚙️</button>
   </div>
   <div class="tb-right" id="nt-top-actions" style="display:none;">
     <span class="pill" id="nt-sync-pill">本地留存中</span>
@@ -292,9 +284,9 @@
         <button class="active" style="padding:7px;" onclick="applyCfg()">保存并刷新</button>
       </div>
     </div>
-    <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center;">
-      <span class="sub-muted">只盯急拉/急跌/高位滞涨/破均线</span>
-      <button onclick="testAlert()">测试语音+震动</button>
+    <div style="margin-top:9px; padding-top:8px; border-top:1px dashed rgba(148,163,184,0.2); display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+      <button id="btn-sound-scope" onclick="toggleSoundScope()">响铃范围: 全部异动</button>
+      <button onclick="testSurgeAlert()">⚡ 测试急拉声音+震动</button>
     </div>
   </div>
 
@@ -462,7 +454,6 @@
 </nav>
 
 <script>
-// 若本地未内置 echarts.min.js（例如浏览器直接打开调试），自动从国内 CDN 加载
 (function ensureEchartsAndBoot() {
   function boot() {
     if (typeof window.__startApp === "function") window.__startApp();
@@ -487,11 +478,12 @@
 })();
 
 // ============================================================
-// 1. 原生桥接封装（无跨域 HTTP + 本地 SQLite + TTS + 通知 + 震动）
+// 1. 原生桥接封装（无跨域 HTTP + 本地 SQLite + 原生提示音 + TTS + 通知）
 // ============================================================
 const IS_NATIVE = !!(window.NativeBridge && typeof window.NativeBridge.httpGetAsync === "function");
 const _pendingHttp = new Map();
 let _httpSeq = 1;
+let _webAudioCtx = null;
 
 window.__onNativeHttp = function(reqId, res) {
   const cb = _pendingHttp.get(reqId);
@@ -539,6 +531,30 @@ function dbSaveJson(key, obj) {
   } catch (e) {}
 }
 
+function nativePlayTone(isSurge) {
+  if (IS_NATIVE && typeof window.NativeBridge.playAlertTone === "function") {
+    try { window.NativeBridge.playAlertTone(isSurge ? "SURGE" : "RISK"); return; } catch (e) {}
+  }
+  // 浏览器降级 Web Audio 提示音
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!_webAudioCtx) _webAudioCtx = new AC();
+    if (_webAudioCtx.state === "suspended") _webAudioCtx.resume();
+    const t0 = _webAudioCtx.currentTime;
+    const notes = isSurge ? [[880, 0, 0.12], [1175, 0.14, 0.12], [1568, 0.28, 0.22]] : [[640, 0, 0.14], [440, 0.17, 0.2]];
+    notes.forEach(([f, off, dur]) => {
+      const o = _webAudioCtx.createOscillator(), g = _webAudioCtx.createGain();
+      o.type = isSurge ? "sine" : "triangle";
+      o.frequency.setValueAtTime(f, t0 + off);
+      g.gain.setValueAtTime(0.22, t0 + off);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + off + dur);
+      o.connect(g); g.connect(_webAudioCtx.destination);
+      o.start(t0 + off); o.stop(t0 + off + dur + 0.02);
+    });
+  } catch (e) {}
+}
+
 function nativeSpeak(text) {
   if (IS_NATIVE) {
     try { window.NativeBridge.speak(text); return; } catch (e) {}
@@ -553,17 +569,17 @@ function nativeSpeak(text) {
   }
 }
 
-function nativeNotify(title, body) {
+function nativeNotify(title, body, vibrateMs = 240) {
   if (IS_NATIVE) {
     try {
-      window.NativeBridge.vibrate(240);
+      if (vibrateMs > 0) window.NativeBridge.vibrate(vibrateMs);
       window.NativeBridge.notifyAlert(title, body);
     } catch (e) {}
   }
 }
 
 // ============================================================
-// 2. 公共常量与工具函数（完全对齐桌面端）
+// 2. 公共常量与工具函数
 // ============================================================
 const COLORS = ["#38bdf8", "#f43f5e", "#f59e0b", "#a78bfa", "#10b981", "#fb923c", "#e879f9", "#2dd4bf"];
 const MAJOR_TICKS = new Set(["09:30", "10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"]);
@@ -871,10 +887,10 @@ let watchlist = dbLoadJson("m_watchlist_v1", ["159558", "159530", "562500", "588
 let overlaySet = new Set(dbLoadJson("m_overlay_v1", ["159558", "159530", "562500"]));
 let activeIndicators = new Set(dbLoadJson("m_indicators_v1", ["vol", "macd"]));
 let radarCfg = dbLoadJson("m_radar_cfg_v1", { surge: 0.65, drop: 0.65, stall: 0.80, vol: 1.8, cool: 8 });
+let soundPref = dbLoadJson("m_sound_pref_v1", { on: true, scope: "all" });
 let focusCode = watchlist[0] || "159558";
 let chartMode = "multi";
 let pollSec = 2;
-let voiceOn = true;
 let keepAwake = false;
 let bottomPanel = "alerts";
 let radarTimer = null;
@@ -890,6 +906,35 @@ function saveRadarPrefs() {
   dbSaveJson("m_overlay_v1", Array.from(overlaySet));
   dbSaveJson("m_indicators_v1", Array.from(activeIndicators));
   dbSaveJson("m_radar_cfg_v1", radarCfg);
+  dbSaveJson("m_sound_pref_v1", soundPref);
+}
+
+function syncSoundUI() {
+  const bOn = document.getElementById("btn-sound");
+  bOn.textContent = soundPref.on ? "🔊 响铃" : "🔇 静音";
+  bOn.classList.toggle("on", !!soundPref.on);
+
+  const bScope = document.getElementById("btn-sound-scope");
+  const surgeOnly = soundPref.scope === "surge_only";
+  bScope.textContent = surgeOnly ? "⚡ 响铃范围: 仅急拉" : "响铃范围: 全部异动";
+  bScope.classList.toggle("surge-only", surgeOnly);
+}
+
+function shouldRingForSignal(sig) {
+  if (!soundPref.on) return false;
+  if (soundPref.scope === "surge_only") return sig.type === "SURGE_SPIKE";
+  return true;
+}
+
+function triggerSignalSoundAndNotify(sig) {
+  const ring = shouldRingForSignal(sig);
+  nativeNotify(`${sig.tag} ${sig.name} (${fmtPct(sig.pct_chg)})`, `${sig.action} · ${sig.reason}`, ring ? 260 : 0);
+  if (!ring) return;
+  const isSurge = sig.type === "SURGE_SPIKE";
+  nativePlayTone(isSurge);
+  const prefix = isSurge ? "急拉提醒" : "异动注意";
+  const tagClean = sig.tag.replace(/[^\u4e00-\u9fa5]/g, "");
+  setTimeout(() => nativeSpeak(`${prefix}，${sig.name}，${tagClean}，${sig.action}`), 320);
 }
 
 function detectSignals(code, name, quote, minEntry, ovRegime) {
@@ -1084,14 +1129,10 @@ async function pollRadarOnce() {
       const fresh = allSigs.filter(s => !seenSigIds.has(s.id));
       fresh.forEach(s => seenSigIds.add(s.id));
       if (fresh.length) {
-        fresh.slice(0, 2).forEach(s => {
-          showToast(s);
-          nativeNotify(`${s.tag} ${s.name} (${fmtPct(s.pct_chg)})`, `${s.action} · ${s.reason}`);
-        });
-        if (voiceOn) {
-          const s0 = fresh[0];
-          nativeSpeak(`注意，${s0.name}，${s0.tag.replace(/[^\u4e00-\u9fa5]/g, "")}，${s0.action}`);
-        }
+        fresh.slice(0, 2).forEach(s => showToast(s));
+        // 优先响铃播报急拉信号
+        const prioSig = fresh.find(s => s.type === "SURGE_SPIKE") || fresh[0];
+        triggerSignalSoundAndNotify(prioSig);
       }
     }
 
@@ -1834,11 +1875,16 @@ function switchTab(tab) {
   }
 }
 
-function toggleVoice() {
-  voiceOn = !voiceOn;
-  const b = document.getElementById("btn-voice");
-  b.textContent = voiceOn ? "🔊" : "🔇";
-  b.classList.toggle("on", voiceOn);
+function toggleSound() {
+  soundPref.on = !soundPref.on;
+  saveRadarPrefs();
+  syncSoundUI();
+  if (soundPref.on) nativePlayTone(true);
+}
+function toggleSoundScope() {
+  soundPref.scope = soundPref.scope === "surge_only" ? "all" : "surge_only";
+  saveRadarPrefs();
+  syncSoundUI();
 }
 function toggleKeepAwake() {
   keepAwake = !keepAwake;
@@ -1859,11 +1905,12 @@ function applyCfg() {
   document.getElementById("cfg-panel").classList.remove("show");
   pollRadarOnce();
 }
-function testAlert() {
-  const demo = { code: focusCode, name: "半导体设备ETF", time: fmtHHMM(getBeijingNow()), type: "HIGH_STALL", tag: "⚠️滞涨", pct_chg: 1.85, action: "高位滞涨测试 · 建议先减0.5成", reason: "语音+通知+震动测试成功" };
+function testSurgeAlert() {
+  const demo = { code: focusCode, name: "机器人ETF易方达", time: fmtHHMM(getBeijingNow()), type: "SURGE_SPIKE", tag: "⚡急拉", pct_chg: 3.15, action: "远离均线急拉冲顶 · 建议反T先减0.5成", reason: "急拉三连升音+语音+震动测试" };
   showToast(demo);
-  nativeNotify("ETF监控终端 测试提醒", demo.action);
-  if (voiceOn) nativeSpeak("注意，半导体设备ETF，高位滞涨，建议先减0.5成落袋");
+  nativeNotify("⚡急拉测试 机器人ETF易方达", demo.action, 260);
+  nativePlayTone(true);
+  setTimeout(() => nativeSpeak(`急拉提醒，${demo.name}，${demo.action}`), 320);
 }
 function setChartMode(m) {
   chartMode = m;
@@ -1962,6 +2009,7 @@ window.__startApp = function() {
   ntFlowChart = echarts.init(document.getElementById("nt-flow-chart"));
   echarts.connect([ntMainChart, ntFlowChart]);
 
+  syncSoundUI();
   syncIndUI();
   pollRadarOnce();
   setTimeout(() => syncNationalTeamAuto(), 2500);
