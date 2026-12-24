@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 绿柱 / 红柱 / 琥珀脉冲柱 -->
+    <path android:fillColor="#10B981" android:pathData="M24,62h10v20h-10z" />
+    <path android:fillColor="#EF4444" android:pathData="M39,50h10v32h-10z" />
+    <path android:fillColor="#EF4444" android:pathData="M54,40h10v42h-10z" />
+    <path android:fillColor="#F59E0B" android:pathData="M69,28h10v54h-10z" />
+    <!-- 亮青趋势折线 -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M22,68 L42,54 L59,43 L74,28 L86,24" />
+    <!-- 雷达高亮点 -->
+    <path
+        android:fillColor="#F87171"
+        android:pathData="M86,19.5 A4.5,4.5 0 1,1 85.99,19.5 Z" />
+</vector>
