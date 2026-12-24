@@ -70,6 +70,16 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("file:///android_asset/www/index.html")
     }
 
+    override fun onResume() {
+        super.onResume()
+        MonitorForegroundService.isAppInForeground = true
+    }
+
+    override fun onPause() {
+        super.onPause()
+        MonitorForegroundService.isAppInForeground = false
+    }
+
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -87,6 +97,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        MonitorForegroundService.isAppInForeground = false
         try {
             webView.removeJavascriptInterface("NativeBridge")
             webView.destroy()

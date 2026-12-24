@@ -33,9 +33,9 @@ import java.util.zip.GZIPInputStream
 
 /**
  * 原生能力桥接层：
- *  - 无跨域限制的异步原生 HTTP 抓取（支持 GBK / UTF-8 / Referer / Gzip，直接走手机 4G/5G/Wi-Fi 流量）
+ *  - 无跨域限制的异步原生 HTTP 抓取（纯本机流量、免 API 密钥）
  *  - 本地 SQLite 永久持久化留存
- *  - 安卓原生提示音（急拉三连升音 / 风险双提示音）+ 中文 TTS 语音播报 + 系统通知栏提醒 + 震动 + 屏幕常亮
+ *  - 原生提示音 + 中文 TTS 语音播报 + 系统通知栏提醒 + 震动 + 屏幕常亮 + 后台保活前台服务开关
  */
 class NativeBridge(
     private val activity: Activity,
@@ -80,7 +80,7 @@ class NativeBridge(
                 "ETF盘中异动警报",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "急拉、急跌、高位滞涨与破均线实时提醒"
+                description = "急拉、急跌、放量滞涨、首次破均线与ORB突破实时提醒"
                 enableVibration(true)
             }
             val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -138,16 +138,11 @@ class NativeBridge(
                     body = String(baos.toByteArray(), cs)
                 }
                 ok = statusCode in 200..299
-                if (!ok && errMsg.isEmpty()) {
-                    errMsg = "HTTP $statusCode"
-                }
+                if (!ok && errMsg.isEmpty()) errMsg = "HTTP $statusCode"
             } catch (t: Throwable) {
                 errMsg = "${t.javaClass.simpleName}: ${t.message ?: "请求失败"}"
             } finally {
-                try {
-                    conn?.disconnect()
-                } catch (_: Throwable) {
-                }
+                try { conn?.disconnect() } catch (_: Throwable) {}
             }
 
             val json = JSONObject()
@@ -170,27 +165,45 @@ class NativeBridge(
 
     @JavascriptInterface
     fun dbGet(key: String): String {
-        return try {
-            storeDb.get(key)
-        } catch (_: Throwable) {
-            ""
-        }
+        return try { storeDb.get(key) } catch (_: Throwable) { "" }
     }
 
     @JavascriptInterface
     fun dbSet(key: String, value: String) {
         dbPool.execute {
-            try {
-                storeDb.set(key, value)
-            } catch (_: Throwable) {
-            }
+            try { storeDb.set(key, value) } catch (_: Throwable) {}
         }
     }
 
-    /**
-     * 原生蜂鸣提示音（不依赖 TTS 引擎或 WebView 自动播放权限，保证急拉必响）
-     * kind: "SURGE" (急拉三连清脆升音) / "RISK" (急跌/滞涨/破均线双提示音)
-     */
+    @JavascriptInterface
+    fun startBgMonitor(): Boolean {
+        return try {
+            val intent = Intent(activity.applicationContext, MonitorForegroundService::class.java).apply {
+                action = MonitorForegroundService.ACTION_START
+            }
+            ContextCompat.startForegroundService(activity.applicationContext, intent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun stopBgMonitor(): Boolean {
+        return try {
+            val intent = Intent(activity.applicationContext, MonitorForegroundService::class.java).apply {
+                action = MonitorForegroundService.ACTION_STOP
+            }
+            activity.applicationContext.stopService(intent)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @JavascriptInterface
+    fun isBgMonitorRunning(): Boolean = MonitorForegroundService.isRunning
+
     @JavascriptInterface
     fun playAlertTone(kind: String) {
         soundPool.execute {
@@ -210,10 +223,7 @@ class NativeBridge(
                 }
             } catch (_: Throwable) {
             } finally {
-                try {
-                    tg?.release()
-                } catch (_: Throwable) {
-                }
+                try { tg?.release() } catch (_: Throwable) {}
             }
         }
     }
@@ -225,8 +235,7 @@ class NativeBridge(
             if (ttsReady) {
                 tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "etf_${System.currentTimeMillis()}")
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
     }
 
     @JavascriptInterface
@@ -246,8 +255,7 @@ class NativeBridge(
                     v.vibrate(ms)
                 }
             }
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
     }
 
     @JavascriptInterface
@@ -255,17 +263,16 @@ class NativeBridge(
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 val granted = ContextCompat.checkSelfPermission(
-                    activity,
-                    Manifest.permission.POST_NOTIFICATIONS
+                    activity, Manifest.permission.POST_NOTIFICATIONS
                 ) == PackageManager.PERMISSION_GRANTED
                 if (!granted) return
             }
             val intent = Intent(activity, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
-            val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val pendingIntent = PendingIntent.getActivity(activity, 0, intent, piFlags)
-
+            val pi = PendingIntent.getActivity(
+                activity, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
             val notification = NotificationCompat.Builder(activity, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle(title)
@@ -273,32 +280,23 @@ class NativeBridge(
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
+                .setContentIntent(pi)
                 .build()
-
             val nm = activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(notifyIdSeq.incrementAndGet(), notification)
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
     }
 
     @JavascriptInterface
     fun setKeepScreenOn(enable: Boolean) {
         activity.runOnUiThread {
-            if (enable) {
-                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            } else {
-                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
+            if (enable) activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
     }
 
     fun destroy() {
-        try {
-            tts?.stop()
-            tts?.shutdown()
-        } catch (_: Throwable) {
-        }
+        try { tts?.stop(); tts?.shutdown() } catch (_: Throwable) {}
         httpPool.shutdownNow()
         soundPool.shutdownNow()
         dbPool.shutdown()
