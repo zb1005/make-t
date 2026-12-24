@@ -23,7 +23,7 @@ from fetcher import (
     get_memory_index_rows,
     run_smart_auto_sync,
 )
-from radar import build_radar_snapshot
+from radar import build_kline_payload, build_radar_snapshot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("main")
@@ -41,7 +41,6 @@ _sync_state = {
     "last_result": None,
 }
 
-# 桌面端窗口生命周期管理（由 desktop_app.py 挂载回调，普通命令行启动不受影响）
 _desktop_mutex = threading.Lock()
 _desktop_state: dict = {
     "enabled": False,
@@ -69,7 +68,6 @@ def get_desktop_lifecycle_snapshot() -> dict:
 
 
 def _execute_auto_sync(reason: str = "auto", days: int = 730) -> None:
-    """后台统一全自动同步任务：增量拉取、缺口自愈、全部留存至 SQLite。"""
     def _on_progress(stage: str, pct: int):
         _sync_state["stage"] = stage
         _sync_state["progress_pct"] = pct
@@ -90,7 +88,6 @@ def _execute_auto_sync(reason: str = "auto", days: int = 730) -> None:
 
 
 def trigger_auto_sync_async(reason: str = "auto", days: int = 730, min_cooldown_sec: float = 0.0) -> bool:
-    """线程安全地异步拉起自动同步（防重复并发与高频触发）。"""
     with _sync_mutex:
         now_ts = time.time()
         if _sync_state["running"]:
@@ -224,6 +221,15 @@ async def api_radar_snapshot(
     )
 
 
+@app.get("/api/radar/kline")
+async def api_radar_kline(
+    code: str = Query("159558"),
+    period: str = Query("day", pattern="^(day|week|month)$"),
+):
+    """免 API 密钥历史 K 线接口（日K / 周K / 月K），自动融合盘中最新价。"""
+    return await build_kline_payload(code=code, period=period)
+
+
 @app.get("/api/intraday")
 async def api_intraday():
     now_ts = time.time()
@@ -247,7 +253,6 @@ def api_history(
     range_key: str = Query("2y", pattern="^(6m|1y|2y|all)$"),
     code: str = Query("ALL"),
 ):
-    """返回本地 SQLite 留存的历史走势；如发现关键数据为空或缺失指数，自动触发后台静默补齐。"""
     payload = build_history_payload(
         range_key=range_key,
         focus_code=code,
