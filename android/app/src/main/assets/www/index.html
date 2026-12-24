@@ -18,6 +18,7 @@
       --amber: #f59e0b;
       --blue: #38bdf8;
       --purple: #a78bfa;
+      --cyan: #22d3ee;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
@@ -33,28 +34,30 @@
       position: sticky; top: 0; z-index: 40;
       background: rgba(8, 13, 24, 0.94); backdrop-filter: blur(8px);
       border-bottom: 1px solid var(--border);
-      padding: 9px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 9px 10px; display: flex; justify-content: space-between; align-items: center; gap: 6px;
     }
-    .tb-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
-    .tb-title { font-size: 15px; font-weight: 700; white-space: nowrap; }
+    .tb-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .tb-title { font-size: 14px; font-weight: 700; white-space: nowrap; }
     .pill {
       display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
       font-size: 10px; font-weight: 700; background: rgba(56,189,248,0.14); color: var(--blue);
-      white-space: nowrap; max-width: 155px; overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis;
     }
     .pill.live { background: rgba(16,185,129,0.16); color: var(--green); }
     .pill.warn { background: rgba(245,158,11,0.16); color: var(--amber); }
-    .tb-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .tb-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
     button {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-      padding: 5px 9px; border-radius: 7px; cursor: pointer; font-size: 11px; font-weight: 600;
+      padding: 5px 8px; border-radius: 7px; cursor: pointer; font-size: 11px; font-weight: 600;
       display: inline-flex; align-items: center; justify-content: center; gap: 3px;
     }
     button.active { background: rgba(56,189,248,0.2); border-color: var(--blue); color: var(--blue); }
     button.on { background: rgba(16,185,129,0.18); border-color: var(--green); color: var(--green); }
     button.surge-only { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.65); color: #fca5a5; }
-    button.icon-btn { padding: 5px 8px; font-size: 12px; }
+    button.sell-btn { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.55); color: #fca5a5; }
+    button.buy-btn { background: rgba(16,185,129,0.16); border-color: rgba(16,185,129,0.55); color: #6ee7b7; }
+    button.icon-btn { padding: 5px 7px; font-size: 12px; }
 
     .page { display: none; padding: 10px 10px 16px; }
     .page.active { display: block; }
@@ -71,7 +74,7 @@
     .sub-muted { color: var(--muted); font-size: 11px; }
 
     .ov-wrap { margin-bottom: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; }
-    .ov-scroll { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+    .ov-scroll { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
     .ov-scroll::-webkit-scrollbar { display: none; }
     .ov-chip {
       flex: 0 0 auto; background: var(--panel-2); border: 1px solid var(--border); border-radius: 7px;
@@ -96,6 +99,46 @@
 
     .row-between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
     .btn-group { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+
+    /* 周期切换与均线条 */
+    .tf-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      margin-bottom: 6px; overflow-x: auto; scrollbar-width: none;
+    }
+    .tf-row::-webkit-scrollbar { display: none; }
+    .tf-pills { display: inline-flex; gap: 3px; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 2px; }
+    .tf-pills button { border: none; background: transparent; padding: 4px 7px; font-size: 11px; color: var(--muted); }
+    .tf-pills button.active { background: rgba(56,189,248,0.22); color: var(--blue); }
+
+    .ma-bar {
+      display: none; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
+      margin-bottom: 6px; padding: 6px 8px; border-radius: 7px;
+      background: rgba(23,34,52,0.75); border: 1px solid var(--border); font-size: 11px;
+    }
+    .ma-bar.show { display: flex; }
+    .ma-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .ma-chip {
+      display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 5px;
+      border: 1px solid var(--border); background: var(--bg); font-weight: 700; font-size: 10px;
+    }
+    .ma-chip.off { opacity: 0.38; }
+    .ma-add { display: inline-flex; gap: 4px; align-items: center; }
+    .ma-add input {
+      width: 56px; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 5px; padding: 3px 6px; font-size: 11px;
+    }
+
+    /* 0.5成 做T配对记账条 */
+    .t-bar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
+      margin-bottom: 6px; padding: 7px 8px; border-radius: 7px;
+      background: rgba(15,23,42,0.85); border: 1px solid var(--border); font-size: 11px;
+    }
+    .t-bar.has-pos { border-color: rgba(56,189,248,0.55); background: rgba(56,189,248,0.08); }
+    .t-bar input {
+      width: 48px; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 5px; padding: 2px 5px; font-size: 11px;
+    }
 
     #radar-main-chart { width: 100%; height: 255px; }
     .ind-bar {
@@ -151,6 +194,8 @@
     .sig-PLUNGE_DROP { background: rgba(16,185,129,0.22); color: #6ee7b7; }
     .sig-HIGH_STALL { background: rgba(245,158,11,0.24); color: #fcd34d; }
     .sig-VWAP_BREAKDOWN { background: rgba(167,139,250,0.24); color: #ddd6fe; }
+    .sig-ORB_LONG { background: rgba(34,211,238,0.22); color: #67e8f9; }
+    .sig-ORB_SHORT { background: rgba(244,114,182,0.22); color: #f9a8d4; }
     .sig-IDLE { background: rgba(148,163,184,0.12); color: var(--muted); }
 
     .seg-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
@@ -164,6 +209,8 @@
     .alert-item.type-PLUNGE_DROP { border-left-color: var(--green); }
     .alert-item.type-HIGH_STALL { border-left-color: var(--amber); }
     .alert-item.type-VWAP_BREAKDOWN { border-left-color: var(--purple); }
+    .alert-item.type-ORB_LONG { border-left-color: var(--cyan); }
+    .alert-item.type-ORB_SHORT { border-left-color: #f472b6; }
     .ob-row { display: grid; grid-template-columns: 32px 62px 1fr 60px; align-items: center; gap: 6px; font-size: 12px; padding: 3px 0; }
     .ob-bar-bg { height: 10px; background: rgba(148,163,184,0.08); border-radius: 3px; overflow: hidden; }
     .ob-bar-fill { height: 100%; border-radius: 3px; }
@@ -243,6 +290,8 @@
     .toast.type-PLUNGE_DROP { border-color: var(--green); border-left-color: var(--green); }
     .toast.type-HIGH_STALL { border-color: var(--amber); border-left-color: var(--amber); }
     .toast.type-VWAP_BREAKDOWN { border-color: var(--purple); border-left-color: var(--purple); }
+    .toast.type-ORB_LONG { border-color: var(--cyan); border-left-color: var(--cyan); }
+    .toast.type-ORB_SHORT { border-color: #f472b6; border-left-color: #f472b6; }
   </style>
 </head>
 <body>
@@ -251,11 +300,12 @@
 <!-- 顶部栏 -->
 <div class="topbar">
   <div class="tb-left">
-    <span class="tb-title" id="top-title">⚡ 盘中异动雷达</span>
+    <span class="tb-title" id="top-title">⚡ 异动雷达</span>
     <span class="pill live" id="top-pill">连接中...</span>
   </div>
   <div class="tb-right" id="radar-top-actions">
-    <button id="btn-sound" class="on" onclick="toggleSound()" title="总声音提醒开关">🔊 响铃</button>
+    <button id="btn-bg-keep" onclick="toggleBgKeep()" title="开启后台保活服务：息屏/切券商也能急拉响铃">🛡️后台</button>
+    <button id="btn-sound" class="on" onclick="toggleSound()" title="声音总开关">🔊</button>
     <button id="btn-wake" class="icon-btn" onclick="toggleKeepAwake()" title="屏幕常亮">☀️</button>
     <button class="icon-btn" onclick="toggleCfg()" title="阈值与声音设置">⚙️</button>
   </div>
@@ -270,14 +320,14 @@
     <div class="ov-scroll" id="ov-items">
       <span class="sub-muted">正在直连拉取美股/韩股/港科外围行情...</span>
     </div>
-    <div class="ov-hint NEUTRAL" id="ov-hint">纯手机流量直连 · 无需梯子与服务器</div>
+    <div class="ov-hint NEUTRAL" id="ov-hint">100%免API密钥直连 · 纯本机流量不限流</div>
   </div>
 
   <div class="cfg-panel" id="cfg-panel">
     <div class="cfg-grid">
       <label class="cfg-item">3分钟急拉阈值(%) <input id="cfg-surge" type="number" step="0.05" value="0.65" /></label>
       <label class="cfg-item">3分钟急跌阈值(%) <input id="cfg-drop" type="number" step="0.05" value="0.65" /></label>
-      <label class="cfg-item">高位滞涨门槛(%) <input id="cfg-stall" type="number" step="0.1" value="0.80" /></label>
+      <label class="cfg-item">放量滞涨门槛(%) <input id="cfg-stall" type="number" step="0.1" value="0.80" /></label>
       <label class="cfg-item">放量倍率(x) <input id="cfg-vol" type="number" step="0.1" value="1.8" /></label>
       <label class="cfg-item">同类冷却(分钟) <input id="cfg-cool" type="number" step="1" value="8" /></label>
       <div class="cfg-item" style="justify-content:flex-end;">
@@ -290,23 +340,43 @@
     </div>
   </div>
 
-  <!-- 主图 + 副图指标卡 -->
+  <!-- 主图 + 周期/均线/做T记账/副图指标卡 -->
   <div class="card">
-    <div class="row-between">
-      <div class="btn-group">
-        <button id="btn-mode-multi" class="active" onclick="setChartMode('multi')">多标的(%)</button>
-        <button id="btn-mode-single" onclick="setChartMode('single')">单图+VWAP</button>
+    <div class="tf-row">
+      <div class="tf-pills">
+        <button id="btn-mode-multi" class="active" onclick="setChartMode('multi')">多标的</button>
+        <button id="btn-mode-single" onclick="setChartMode('single')">单图</button>
+      </div>
+      <div class="tf-pills">
+        <button id="tf-1m" class="active" onclick="setTimeframe('1m')">1m</button>
+        <button id="tf-5m" onclick="setTimeframe('5m')">5m</button>
+        <button id="tf-day" onclick="setTimeframe('day')">日K</button>
+        <button id="tf-week" onclick="setTimeframe('week')">周K</button>
+        <button id="tf-month" onclick="setTimeframe('month')">月K</button>
       </div>
       <div class="btn-group">
-        <button id="btn-2s" class="active" onclick="setPollSec(2)">2s</button>
-        <button id="btn-5s" onclick="setPollSec(5)">5s</button>
-        <button id="btn-0s" onclick="setPollSec(0)">停</button>
+        <button id="btn-2s" class="active" style="padding:4px 6px;" onclick="setPollSec(2)">2s</button>
+        <button id="btn-5s" style="padding:4px 6px;" onclick="setPollSec(5)">5s</button>
+        <button id="btn-0s" style="padding:4px 6px;" onclick="setPollSec(0)">停</button>
       </div>
     </div>
+
+    <!-- 0.5成 做 T 配对记账条 -->
+    <div class="t-bar" id="t-bar"></div>
+
+    <!-- 自定义均线（MA）管理条 -->
+    <div class="ma-bar" id="ma-bar">
+      <div class="ma-chips" id="ma-chips"></div>
+      <div class="ma-add">
+        <input id="inp-ma-period" type="tel" maxlength="3" placeholder="均线如30" onkeydown="if(event.key==='Enter')addCustomMA()" />
+        <button style="padding:3px 7px; font-size:10px;" onclick="addCustomMA()">+MA</button>
+      </div>
+    </div>
+
     <div class="sub-muted" id="radar-chart-meta" style="margin-bottom:4px;">正在直连拉取分时...</div>
     <div id="radar-main-chart"></div>
 
-    <!-- 可自选成熟技术指标副图栏 -->
+    <!-- 副图指标自选栏 -->
     <div class="ind-bar">
       <div class="ind-pills">
         <span class="ind-pill" id="ind-pill-vol" onclick="toggleIndicator('vol')">成交量</span>
@@ -319,19 +389,19 @@
     </div>
 
     <div class="sub-pane" id="pane-vol">
-      <div class="sub-pane-hd"><strong>VOL</strong><span id="badge-vol">--</span></div>
+      <div class="sub-pane-hd"><strong>VOL (<span class="tf-tag">1m</span>)</strong><span id="badge-vol">--</span></div>
       <div id="chart-vol" class="sub-chart"></div>
     </div>
     <div class="sub-pane" id="pane-macd">
-      <div class="sub-pane-hd"><strong>MACD(12,26,9)</strong><span id="badge-macd">--</span></div>
+      <div class="sub-pane-hd"><strong>MACD (<span class="tf-tag">1m</span>)</strong><span id="badge-macd">--</span></div>
       <div id="chart-macd" class="sub-chart"></div>
     </div>
     <div class="sub-pane" id="pane-rsi">
-      <div class="sub-pane-hd"><strong>RSI(6/12)</strong><span id="badge-rsi">--</span></div>
+      <div class="sub-pane-hd"><strong>RSI (<span class="tf-tag">1m</span>)</strong><span id="badge-rsi">--</span></div>
       <div id="chart-rsi" class="sub-chart"></div>
     </div>
     <div class="sub-pane" id="pane-kdj">
-      <div class="sub-pane-hd"><strong>KDJ(9,3,3)</strong><span id="badge-kdj">--</span></div>
+      <div class="sub-pane-hd"><strong>KDJ (<span class="tf-tag">1m</span>)</strong><span id="badge-kdj">--</span></div>
       <div id="chart-kdj" class="sub-chart"></div>
     </div>
     <div class="sub-pane" id="pane-vwapdev">
@@ -344,7 +414,7 @@
   <div class="card">
     <div class="card-hd">
       <h2>自选 ETF 池</h2>
-      <span class="sub-muted">勾选叠加 · 点卡切副图/盘口</span>
+      <span class="sub-muted">勾选叠加 · 点卡切副图/K线/盘口</span>
     </div>
     <div class="add-row">
       <input id="inp-code" type="tel" maxlength="6" placeholder="输入6位ETF代码 如 512480" onkeydown="if(event.key==='Enter')addCode()" />
@@ -356,12 +426,12 @@
   <!-- 底部警报流 / 五档盘口切换 -->
   <div class="card">
     <div class="seg-bar">
-      <button id="seg-alerts" class="seg-btn active" onclick="setBottomPanel('alerts')">🚨 异动警报 (<span id="sig-cnt">0</span>)</button>
+      <button id="seg-alerts" class="seg-btn active" onclick="setBottomPanel('alerts')">🚨 高信号警报 (<span id="sig-cnt">0</span>)</button>
       <button id="seg-ob" class="seg-btn" onclick="setBottomPanel('ob')">📊 五档盘口 (<span id="ob-name-mini">--</span>)</button>
     </div>
     <div id="panel-alerts">
       <div class="alert-feed" id="alert-feed">
-        <div class="sub-muted" style="text-align:center; padding:14px 0;">暂无明显急拉 / 急跌 / 滞涨信号</div>
+        <div class="sub-muted" style="text-align:center; padding:14px 0;">暂无高信号异动</div>
       </div>
     </div>
     <div id="panel-ob" style="display:none;">
@@ -455,13 +525,8 @@
 
 <script>
 (function ensureEchartsAndBoot() {
-  function boot() {
-    if (typeof window.__startApp === "function") window.__startApp();
-  }
-  if (typeof echarts !== "undefined") {
-    document.addEventListener("DOMContentLoaded", boot);
-    return;
-  }
+  function boot() { if (typeof window.__startApp === "function") window.__startApp(); }
+  if (typeof echarts !== "undefined") { document.addEventListener("DOMContentLoaded", boot); return; }
   const cdns = [
     "https://cdn.staticfile.net/echarts/5.5.0/echarts.min.js",
     "https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"
@@ -469,16 +534,14 @@
   function loadIdx(i) {
     if (i >= cdns.length) return;
     const s = document.createElement("script");
-    s.src = cdns[i];
-    s.onload = () => boot();
-    s.onerror = () => loadIdx(i + 1);
+    s.src = cdns[i]; s.onload = () => boot(); s.onerror = () => loadIdx(i + 1);
     document.head.appendChild(s);
   }
   document.addEventListener("DOMContentLoaded", () => loadIdx(0));
 })();
 
 // ============================================================
-// 1. 原生桥接封装（无跨域 HTTP + 本地 SQLite + 原生提示音 + TTS + 通知）
+// 1. 原生桥接封装（100%免API密钥直连 + 本地SQLite + 后台保活）
 // ============================================================
 const IS_NATIVE = !!(window.NativeBridge && typeof window.NativeBridge.httpGetAsync === "function");
 const _pendingHttp = new Map();
@@ -498,10 +561,7 @@ function nativeHttpGet(url, referer = "", charset = "UTF-8", timeoutMs = 8000) {
     return new Promise((resolve, reject) => {
       const reqId = `r_${_httpSeq++}_${Date.now()}`;
       const timer = setTimeout(() => {
-        if (_pendingHttp.has(reqId)) {
-          _pendingHttp.delete(reqId);
-          reject(new Error("请求超时"));
-        }
+        if (_pendingHttp.has(reqId)) { _pendingHttp.delete(reqId); reject(new Error("请求超时")); }
       }, timeoutMs + 2500);
       _pendingHttp.set(reqId, {
         resolve: v => { clearTimeout(timer); resolve(v); },
@@ -516,13 +576,9 @@ function nativeHttpGet(url, referer = "", charset = "UTF-8", timeoutMs = 8000) {
 function dbLoadJson(key, fallback) {
   try {
     const raw = IS_NATIVE ? window.NativeBridge.dbGet(key) : localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw);
-  } catch (e) {
-    return fallback;
-  }
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (e) { return fallback; }
 }
-
 function dbSaveJson(key, obj) {
   try {
     const raw = JSON.stringify(obj);
@@ -535,7 +591,6 @@ function nativePlayTone(isSurge) {
   if (IS_NATIVE && typeof window.NativeBridge.playAlertTone === "function") {
     try { window.NativeBridge.playAlertTone(isSurge ? "SURGE" : "RISK"); return; } catch (e) {}
   }
-  // 浏览器降级 Web Audio 提示音
   try {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
@@ -545,36 +600,23 @@ function nativePlayTone(isSurge) {
     const notes = isSurge ? [[880, 0, 0.12], [1175, 0.14, 0.12], [1568, 0.28, 0.22]] : [[640, 0, 0.14], [440, 0.17, 0.2]];
     notes.forEach(([f, off, dur]) => {
       const o = _webAudioCtx.createOscillator(), g = _webAudioCtx.createGain();
-      o.type = isSurge ? "sine" : "triangle";
-      o.frequency.setValueAtTime(f, t0 + off);
-      g.gain.setValueAtTime(0.22, t0 + off);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + off + dur);
-      o.connect(g); g.connect(_webAudioCtx.destination);
-      o.start(t0 + off); o.stop(t0 + off + dur + 0.02);
+      o.type = isSurge ? "sine" : "triangle"; o.frequency.setValueAtTime(f, t0 + off);
+      g.gain.setValueAtTime(0.22, t0 + off); g.gain.exponentialRampToValueAtTime(0.001, t0 + off + dur);
+      o.connect(g); g.connect(_webAudioCtx.destination); o.start(t0 + off); o.stop(t0 + off + dur + 0.02);
     });
   } catch (e) {}
 }
 
 function nativeSpeak(text) {
-  if (IS_NATIVE) {
-    try { window.NativeBridge.speak(text); return; } catch (e) {}
-  }
+  if (IS_NATIVE) { try { window.NativeBridge.speak(text); return; } catch (e) {} }
   if ("speechSynthesis" in window) {
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "zh-CN"; u.rate = 1.12;
-      window.speechSynthesis.speak(u);
-    } catch (e) {}
+    try { window.speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = "zh-CN"; u.rate = 1.12; window.speechSynthesis.speak(u); } catch (e) {}
   }
 }
 
 function nativeNotify(title, body, vibrateMs = 240) {
   if (IS_NATIVE) {
-    try {
-      if (vibrateMs > 0) window.NativeBridge.vibrate(vibrateMs);
-      window.NativeBridge.notifyAlert(title, body);
-    } catch (e) {}
+    try { if (vibrateMs > 0) window.NativeBridge.vibrate(vibrateMs); window.NativeBridge.notifyAlert(title, body); } catch (e) {}
   }
 }
 
@@ -582,17 +624,14 @@ function nativeNotify(title, body, vibrateMs = 240) {
 // 2. 公共常量与工具函数
 // ============================================================
 const COLORS = ["#38bdf8", "#f43f5e", "#f59e0b", "#a78bfa", "#10b981", "#fb923c", "#e879f9", "#2dd4bf"];
+const MA_PALETTE = ["#facc15", "#38bdf8", "#c084fc", "#fb923c", "#4ade80", "#f472b6", "#22d3ee", "#e2e8f0"];
 const MAJOR_TICKS = new Set(["09:30", "10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"]);
 const IND_KEYS = ["vol", "macd", "rsi", "kdj", "vwapdev"];
+const TF_NAMES = { "1m": "1m", "5m": "5m", "day": "日K", "week": "周K", "month": "月K" };
 
 const OVERSEAS_SYMBOLS = [
-  ["usSOXX.OQ", "SOXX"],
-  ["usQQQ.OQ", "QQQ"],
-  ["usEWY.N", "韩EWY"],
-  ["hkHSTECH", "恒科"],
-  ["sh000300", "沪深300"]
+  ["usSOXX.OQ", "SOXX"], ["usQQQ.OQ", "QQQ"], ["usEWY.N", "韩EWY"], ["hkHSTECH", "恒科"], ["sh000300", "沪深300"]
 ];
-
 const NT_ETF_POOL = [
   { code: "510300", market: "sh", name: "华泰柏瑞沪深300", group: "沪深300", anchor: 736.0 },
   { code: "510310", market: "sh", name: "易方达沪深300",   group: "沪深300", anchor: 612.0 },
@@ -615,21 +654,10 @@ function inferMarket(code) { return String(code).trim().startsWith("5") || Strin
 function fNum(v, d = 0) { const n = Number(String(v ?? "").replace(/,/g, "").trim()); return Number.isFinite(n) ? n : d; }
 function clsNum(v) { return v > 0 ? "up" : v < 0 ? "down" : "flat"; }
 function fmtPct(v) { if (v === null || v === undefined || Number.isNaN(v)) return "--"; return `${v > 0 ? "+" : ""}${Number(v).toFixed(2)}%`; }
-
-function getBeijingNow() {
-  const now = new Date();
-  const utcMs = now.getTime() + now.getTimezoneOffset() * 60000;
-  return new Date(utcMs + 8 * 3600000);
-}
-function fmtDateISO(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-function fmtHHMM(d) {
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-function fmtHHMMSS(d) {
-  return `${fmtHHMM(d)}:${String(d.getSeconds()).padStart(2, "0")}`;
-}
+function getBeijingNow() { const now = new Date(); return new Date(now.getTime() + now.getTimezoneOffset() * 60000 + 8 * 3600000); }
+function fmtDateISO(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function fmtHHMM(d) { return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; }
+function fmtHHMMSS(d) { return `${fmtHHMM(d)}:${String(d.getSeconds()).padStart(2, "0")}`; }
 
 function buildFullDayAxis(extraTimes = []) {
   const slots = [];
@@ -664,12 +692,11 @@ function normalizeSharesYi(rawVal, unitHint = "", defaultUnit = "") {
 }
 
 // ============================================================
-// 3. 技术指标算法（EMA / MACD / RSI / KDJ / SMA）
+// 3. 技术指标 & 5m/周K/月K 本地聚合 & 自定义均线
 // ============================================================
 function calcEMA(arr, period) {
   if (!arr.length) return [];
-  const k = 2 / (period + 1);
-  const out = [arr[0]];
+  const k = 2 / (period + 1), out = [arr[0]];
   for (let i = 1; i < arr.length; i++) out.push(arr[i] * k + out[i - 1] * (1 - k));
   return out;
 }
@@ -678,33 +705,29 @@ function calcMACD(prices) {
   const ef = calcEMA(prices, 12), es = calcEMA(prices, 26);
   const dif = prices.map((_, i) => ef[i] - es[i]);
   const dea = calcEMA(dif, 9);
-  const hist = dif.map((v, i) => (v - dea[i]) * 2);
-  return { dif, dea, hist };
+  return { dif, dea, hist: dif.map((v, i) => (v - dea[i]) * 2) };
 }
 function calcRSI(prices, period = 6) {
   if (!prices.length) return [];
-  const out = [50];
-  let ag = 0, al = 0;
-  const a = 1 / period;
+  const out = [50]; let ag = 0, al = 0; const a = 1 / period;
   for (let i = 1; i < prices.length; i++) {
-    const d = prices[i] - prices[i - 1];
-    const g = d > 0 ? d : 0, l = d < 0 ? -d : 0;
+    const d = prices[i] - prices[i - 1], g = d > 0 ? d : 0, l = d < 0 ? -d : 0;
     if (i === 1) { ag = g; al = l; } else { ag = ag * (1 - a) + g * a; al = al * (1 - a) + l * a; }
     out.push(al === 0 ? (ag === 0 ? 50 : 100) : Number((100 - 100 / (1 + ag / al)).toFixed(2)));
   }
   return out;
 }
-function calcKDJ(prices, n = 9) {
-  const kArr = [], dArr = [], jArr = [];
-  let pk = 50, pd = 50;
+function calcKDJ(prices, n = 9, highs = null, lows = null) {
+  const kArr = [], dArr = [], jArr = []; let pk = 50, pd = 50;
   for (let i = 0; i < prices.length; i++) {
     const st = Math.max(0, i - n + 1);
-    let lo = prices[st], hi = prices[st];
-    for (let m = st + 1; m <= i; m++) { if (prices[m] < lo) lo = prices[m]; if (prices[m] > hi) hi = prices[m]; }
+    let lo = lows ? lows[st] : prices[st], hi = highs ? highs[st] : prices[st];
+    for (let m = st + 1; m <= i; m++) {
+      const lv = lows ? lows[m] : prices[m], hv = highs ? highs[m] : prices[m];
+      if (lv < lo) lo = lv; if (hv > hi) hi = hv;
+    }
     const rsv = hi === lo ? 50 : ((prices[i] - lo) / (hi - lo)) * 100;
-    const k = (2 / 3) * pk + (1 / 3) * rsv;
-    const d = (2 / 3) * pd + (1 / 3) * k;
-    const j = 3 * k - 2 * d;
+    const k = (2 / 3) * pk + (1 / 3) * rsv, d = (2 / 3) * pd + (1 / 3) * k, j = 3 * k - 2 * d;
     kArr.push(Number(k.toFixed(2))); dArr.push(Number(d.toFixed(2))); jArr.push(Number(j.toFixed(2)));
     pk = k; pd = d;
   }
@@ -718,24 +741,73 @@ function calcSMA(arr, period) {
   }
   return out;
 }
+function calcStrictMA(closes, period) {
+  const out = []; let sum = 0;
+  for (let i = 0; i < closes.length; i++) {
+    sum += closes[i]; if (i >= period) sum -= closes[i - period];
+    out.push(i >= period - 1 ? Number((sum / period).toFixed(4)) : null);
+  }
+  return out;
+}
+function aggregateIntraday5m(target) {
+  if (!target || !target.times || !target.times.length) return { times: [], prices: [], vwaps: [], vols: [] };
+  if ((target.bar_mins || 1) >= 5) return { times: target.times, prices: target.prices, vwaps: target.vwaps, vols: target.vols };
+  const buckets = new Map(), order = [];
+  for (let i = 0; i < target.times.length; i++) {
+    const p = target.times[i].split(":"); if (p.length !== 2) continue;
+    const mins = Number(p[0]) * 60 + Number(p[1]);
+    let bMin = mins <= 570 ? 575 : (mins <= 690 ? Math.min(690, Math.ceil((mins - 570) / 5) * 5 + 570) : Math.min(900, Math.ceil(Math.max(1, mins - 780) / 5) * 5 + 780));
+    const lb = `${String(Math.floor(bMin / 60)).padStart(2, "0")}:${String(bMin % 60).padStart(2, "0")}`;
+    if (!buckets.has(lb)) { buckets.set(lb, { price: target.prices[i], vwap: target.vwaps[i], vol: target.vols[i] || 0 }); order.push(lb); }
+    else { const b = buckets.get(lb); b.price = target.prices[i]; b.vwap = target.vwaps[i]; b.vol += target.vols[i] || 0; }
+  }
+  return { times: order, prices: order.map(k => buckets.get(k).price), vwaps: order.map(k => buckets.get(k).vwap), vols: order.map(k => Number(buckets.get(k).vol.toFixed(1))) };
+}
+
+function getIsoWeekKey(dateStr) {
+  const dt = new Date(`${dateStr}T00:00:00Z`);
+  const dayNum = dt.getUTCDay() || 7;
+  dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
+  const wk = Math.ceil((((dt - yearStart) / 86400000) + 1) / 7);
+  return `${dt.getUTCFullYear()}-W${String(wk).padStart(2, "0")}`;
+}
+
+function aggregateDailyBars(dailyBars, period) {
+  if (period === "day") return dailyBars;
+  const buckets = new Map(), order = [];
+  for (const b of dailyBars) {
+    const k = period === "week" ? getIsoWeekKey(b.date) : b.date.slice(0, 7);
+    if (!buckets.has(k)) { buckets.set(k, []); order.push(k); }
+    buckets.get(k).push(b);
+  }
+  return order.map(k => {
+    const g = buckets.get(k);
+    return {
+      date: g[g.length - 1].date,
+      open: g[0].open,
+      high: Math.max(...g.map(x => x.high)),
+      low: Math.min(...g.map(x => x.low)),
+      close: g[g.length - 1].close,
+      vol: Number(g.reduce((a, x) => a + x.vol, 0).toFixed(1))
+    };
+  });
+}
 
 // ============================================================
-// 4. 直连行情抓取器（纯手机流量，无任何中间服务器）
+// 4. 直连行情与免 API 历史 K 线抓取（带本地缓存）
 // ============================================================
 async function fetchTencentQuotes(symbols) {
   if (!symbols.length) return {};
   const text = await nativeHttpGet(`https://qt.gtimg.cn/q=${symbols.join(",")}`, "https://gu.qq.com/", "GBK", 6000);
   const out = {};
   for (const line of text.split(";")) {
-    const eq = line.indexOf("=");
-    if (eq === -1) continue;
+    const eq = line.indexOf("="); if (eq === -1) continue;
     const key = line.slice(0, eq).replace("v_", "").trim();
     const body = line.slice(eq + 1).trim().replace(/^"|"$/g, "");
     if (!body) continue;
-    const f = body.split("~");
-    if (f.length < 35) continue;
-    const price = fNum(f[3]);
-    const prevClose = fNum(f[4]);
+    const f = body.split("~"); if (f.length < 35) continue;
+    const price = fNum(f[3]), prevClose = fNum(f[4]);
     let pct = fNum(f[32]);
     if (pct === 0 && price > 0 && prevClose > 0) pct = Number((((price - prevClose) / prevClose) * 100).toFixed(2));
     const bids = [], asks = [];
@@ -747,14 +819,13 @@ async function fetchTencentQuotes(symbols) {
         if (ap > 0) asks.push({ price: ap, vol: av });
       }
     }
-    const bs = bids.reduce((a, x) => a + x.vol, 0);
-    const as = asks.reduce((a, x) => a + x.vol, 0);
+    const bs = bids.reduce((a, x) => a + x.vol, 0), as = asks.reduce((a, x) => a + x.vol, 0);
     const imb = (bs + as) > 0 ? Number((((bs - as) / (bs + as)) * 100).toFixed(1)) : 0;
     const qDigits = String(f[30] || "").replace(/\D/g, "");
     const qDate = qDigits.length >= 8 ? `${qDigits.slice(0, 4)}-${qDigits.slice(4, 6)}-${qDigits.slice(6, 8)}` : "";
     out[key] = {
       symbol: key, code: f[2], name: f[1], price, prev_close: prevClose,
-      open: fNum(f[5]), high: fNum(f[33]), low: fNum(f[34]), pct_chg: pct,
+      open: fNum(f[5]), high: fNum(f[33]), low: fNum(f[34]), volume: fNum(f[6]), pct_chg: pct,
       amount_yi: f.length > 37 ? Number((fNum(f[37]) / 10000).toFixed(3)) : 0,
       quote_date: qDate, bids, asks, imbalance: imb
     };
@@ -765,6 +836,7 @@ async function fetchTencentQuotes(symbols) {
 const _minCache = new Map();
 const _badSrcUntil = new Map();
 const _fallbackTickHist = new Map();
+const _dailyKlineMem = new Map(); // code -> { ts, bars, source }
 
 function buildCumVwap(rawBars, isCumVol = false) {
   const out = []; let prevV = 0, cpv = 0, cv = 0;
@@ -773,10 +845,9 @@ function buildCumVwap(rawBars, isCumVol = false) {
     const iv = isCumVol ? (out.length && it.vol >= prevV ? Math.max(0, it.vol - prevV) : Math.max(0, it.vol)) : Math.max(0, it.vol);
     if (isCumVol) prevV = it.vol;
     const w = iv > 0 ? iv : 1;
-    cpv += (it.typical > 0 ? it.typical : it.price) * w;
-    cv += w;
+    cpv += (it.typical > 0 ? it.typical : it.price) * w; cv += w;
     const vwap = it.vwap > 0 ? Number(it.vwap.toFixed(4)) : Number((cpv / cv).toFixed(4));
-    out.push({ time: it.time, price: it.price, vol: Number(iv.toFixed(1)), vwap });
+    out.push({ time: it.time, price: it.price, high: it.high || it.price, low: it.low || it.price, vol: Number(iv.toFixed(1)), vwap });
   }
   return out;
 }
@@ -784,38 +855,30 @@ function buildCumVwap(rawBars, isCumVol = false) {
 async function fetchMinuteBarsMulti(symbol) {
   const now = Date.now();
   const cached = _minCache.get(symbol);
-  if (cached && ((cached.bars.length >= 2 && now - cached.ts < 15000) || (!cached.bars.length && now - cached.ts < 10000))) {
-    return cached;
-  }
+  if (cached && ((cached.bars.length >= 2 && now - cached.ts < 15000) || (!cached.bars.length && now - cached.ts < 10000))) return cached;
 
   const sources = [
     ["tx_web", "腾讯1m", 1, async () => {
       const txt = await nativeHttpGet(`https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=${symbol}`, "https://gu.qq.com/", "UTF-8", 4500);
-      const j = extractJson(txt);
-      const node = (((j.data || {})[symbol] || {}).data) || {};
-      const list = node.data || [];
-      const parsed = list.map(l => {
-        const p = String(l).trim().split(/\s+/);
-        if (p.length < 3) return null;
+      const j = extractJson(txt), node = (((j.data || {})[symbol] || {}).data) || {};
+      const parsed = (node.data || []).map(l => {
+        const p = String(l).trim().split(/\s+/); if (p.length < 3) return null;
         const t = p[0].includes(":") ? p[0].slice(0, 5) : `${p[0].slice(0, 2)}:${p[0].slice(2, 4)}`;
         return { time: t, price: fNum(p[1]), vol: fNum(p[2]) };
       }).filter(Boolean);
       const d = String(node.date || "").replace(/\D/g, "");
-      const barDate = d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : "";
-      return { bars: buildCumVwap(parsed, true), barDate };
+      return { bars: buildCumVwap(parsed, true), barDate: d.length >= 8 ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}` : "" };
     }],
     ["tx_m1", "腾讯m1", 1, async () => {
       const txt = await nativeHttpGet(`https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=${symbol},m1,,250`, "https://gu.qq.com/", "UTF-8", 4500);
-      const j = extractJson(txt);
-      const arr = ((j.data || {})[symbol] || {}).m1 || [];
+      const arr = ((extractJson(txt).data || {})[symbol] || {}).m1 || [];
       const dated = [];
       for (const b of arr) {
         if (!Array.isArray(b) || b.length < 6) continue;
         const ts = String(b[0]).trim(); if (ts.length < 12) continue;
-        const d = `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}`;
-        const t = `${ts.slice(8, 10)}:${ts.slice(10, 12)}`;
+        const d = `${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}`, t = `${ts.slice(8, 10)}:${ts.slice(10, 12)}`;
         const c = fNum(b[2]), h = fNum(b[3]), l = fNum(b[4]), v = fNum(b[5]);
-        if (c > 0) dated.push({ d, item: { time: t, price: c, typical: (h + l + c) / 3, vol: v } });
+        if (c > 0) dated.push({ d, item: { time: t, price: c, high: h, low: l, typical: (h + l + c) / 3, vol: v } });
       }
       if (!dated.length) return { bars: [], barDate: "" };
       const maxD = dated.reduce((m, x) => x.d > m ? x.d : m, "");
@@ -827,14 +890,13 @@ async function fetchMinuteBarsMulti(symbol) {
         `https://push2his.eastmoney.com/api/qt/stock/trends2/get?fields1=f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13&fields2=f51,f52,f53,f54,f55,f56,f57,f58&secid=${secid}&ndays=1`,
         "https://quote.eastmoney.com/", "UTF-8", 4500
       );
-      const j = JSON.parse(txt);
-      const list = (j.data && j.data.trends) || [];
+      const list = (JSON.parse(txt).data && JSON.parse(txt).data.trends) || [];
       const dated = [];
       for (const l of list) {
         const p = String(l).split(","); if (p.length < 8) continue;
         const d = p[0].slice(0, 10), t = p[0].slice(11, 16);
         const c = fNum(p[2]), h = fNum(p[3]), lo = fNum(p[4]), v = fNum(p[5]), avg = fNum(p[7]);
-        if (c > 0) dated.push({ d, item: { time: t, price: c, typical: (h + lo + c) / 3, vol: v, vwap: avg } });
+        if (c > 0) dated.push({ d, item: { time: t, price: c, high: h, low: lo, typical: (h + lo + c) / 3, vol: v, vwap: avg } });
       }
       if (!dated.length) return { bars: [], barDate: "" };
       const maxD = dated.reduce((m, x) => x.d > m ? x.d : m, "");
@@ -845,14 +907,13 @@ async function fetchMinuteBarsMulti(symbol) {
         `https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${symbol}&scale=5&ma=no&datalen=70`,
         "https://finance.sina.com.cn/", "UTF-8", 5500
       );
-      const arr = extractJson(txt);
-      if (!Array.isArray(arr) || !arr.length) return { bars: [], barDate: "" };
+      const arr = extractJson(txt); if (!Array.isArray(arr) || !arr.length) return { bars: [], barDate: "" };
       const dated = [];
       for (const it of arr) {
         const ds = String(it.day || ""); if (ds.length < 16) continue;
         const d = ds.slice(0, 10), t = ds.slice(11, 16);
         const c = fNum(it.close), h = fNum(it.high), lo = fNum(it.low), v = fNum(it.volume);
-        if (c > 0) dated.push({ d, item: { time: t, price: c, typical: (h + lo + c) / 3, vol: v } });
+        if (c > 0) dated.push({ d, item: { time: t, price: c, high: h, low: lo, typical: (h + lo + c) / 3, vol: v } });
       }
       if (!dated.length) return { bars: [], barDate: "" };
       const maxD = dated.reduce((m, x) => x.d > m ? x.d : m, "");
@@ -866,21 +927,71 @@ async function fetchMinuteBarsMulti(symbol) {
       const res = await fn();
       if (res.bars.length >= 2) {
         const entry = { ts: now, bars: res.bars, source: label, barMins: mins, barDate: res.barDate };
-        _minCache.set(symbol, entry);
-        return entry;
+        _minCache.set(symbol, entry); return entry;
       }
-    } catch (e) {
-      _badSrcUntil.set(k, now + 180000);
-    }
+    } catch (e) { _badSrcUntil.set(k, now + 180000); }
   }
   if (cached && cached.bars.length >= 2) return cached;
   const empty = { ts: now, bars: [], source: "实时快照", barMins: 1, barDate: "" };
-  _minCache.set(symbol, empty);
-  return empty;
+  _minCache.set(symbol, empty); return empty;
+}
+
+async function fetchDailyKlineForCode(code) {
+  const now = Date.now();
+  const mem = _dailyKlineMem.get(code);
+  if (mem && now - mem.ts < 600000 && mem.bars.length >= 5) return mem;
+
+  const sym = `${inferMarket(code)}${code}`;
+  let bars = [], source = "无数据";
+
+  // 1) 新浪日K（近4年 1023 根，免 Key 稳定）
+  try {
+    const txt = await nativeHttpGet(
+      `https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${sym}&scale=240&ma=no&datalen=1023`,
+      "https://finance.sina.com.cn/", "UTF-8", 7000
+    );
+    const arr = extractJson(txt);
+    if (Array.isArray(arr) && arr.length >= 5) {
+      bars = arr.map(it => {
+        const d = String(it.day || "").slice(0, 10), c = fNum(it.close);
+        if (d.length !== 10 || !(c > 0)) return null;
+        return { date: d, open: fNum(it.open) || c, high: fNum(it.high) || c, low: fNum(it.low) || c, close: c, vol: fNum(it.volume) };
+      }).filter(Boolean);
+      source = "新浪日K";
+    }
+  } catch (e) {}
+
+  // 2) 东财日K备用
+  if (bars.length < 5) {
+    try {
+      const secid = `${sym.startsWith("sh") ? "1" : "0"}.${code}`;
+      const endC = fmtDateISO(getBeijingNow()).replace(/-/g, "");
+      const startC = fmtDateISO(new Date(getBeijingNow().getTime() - 1500 * 86400000)).replace(/-/g, "");
+      const txt = await nativeHttpGet(
+        `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58&klt=101&fqt=1&beg=${startC}&end=${endC}`,
+        "https://quote.eastmoney.com/", "UTF-8", 7000
+      );
+      const ks = (JSON.parse(txt).data && JSON.parse(txt).data.klines) || [];
+      bars = ks.map(l => {
+        const p = String(l).split(","), c = fNum(p[2]);
+        if (p.length < 6 || !(c > 0)) return null;
+        return { date: p[0].slice(0, 10), open: fNum(p[1]) || c, close: c, high: fNum(p[3]) || c, low: fNum(p[4]) || c, vol: fNum(p[5]) };
+      }).filter(Boolean);
+      if (bars.length >= 5) source = "东财日K";
+    } catch (e) {}
+  }
+
+  if (bars.length >= 5) {
+    bars.sort((a, b) => a.date.localeCompare(b.date));
+    const entry = { ts: now, bars, source };
+    _dailyKlineMem.set(code, entry);
+    return entry;
+  }
+  return mem || { ts: now, bars: [], source };
 }
 
 // ============================================================
-// 5. 页面 1：盘中异动雷达状态与高信号引擎
+// 5. 页面 1：盘中去噪雷达 + S2 ORB + 做T记账 + K线均线
 // ============================================================
 let activeTab = "radar";
 let watchlist = dbLoadJson("m_watchlist_v1", ["159558", "159530", "562500", "588000", "510300"]);
@@ -888,10 +999,15 @@ let overlaySet = new Set(dbLoadJson("m_overlay_v1", ["159558", "159530", "562500
 let activeIndicators = new Set(dbLoadJson("m_indicators_v1", ["vol", "macd"]));
 let radarCfg = dbLoadJson("m_radar_cfg_v1", { surge: 0.65, drop: 0.65, stall: 0.80, vol: 1.8, cool: 8 });
 let soundPref = dbLoadJson("m_sound_pref_v1", { on: true, scope: "all" });
+let customMAs = dbLoadJson("m_custom_ma_v1", [{ p: 5, on: true }, { p: 10, on: true }, { p: 20, on: true }, { p: 60, on: true }]);
+let tJournal = dbLoadJson("m_t_journal_v1", {});
+
 let focusCode = watchlist[0] || "159558";
 let chartMode = "multi";
+let timeframe = "1m"; // 1m | 5m | day | week | month
 let pollSec = 2;
 let keepAwake = false;
+let bgKeepOn = false;
 let bottomPanel = "alerts";
 let radarTimer = null;
 let radarSnapshot = null;
@@ -901,27 +1017,56 @@ let overseasCache = { ts: 0, data: null };
 
 let radarMainChart, subCharts = {}, ntMainChart, ntFlowChart;
 
+function isKlineTf() { return timeframe === "day" || timeframe === "week" || timeframe === "month"; }
+
 function saveRadarPrefs() {
   dbSaveJson("m_watchlist_v1", watchlist);
   dbSaveJson("m_overlay_v1", Array.from(overlaySet));
   dbSaveJson("m_indicators_v1", Array.from(activeIndicators));
   dbSaveJson("m_radar_cfg_v1", radarCfg);
   dbSaveJson("m_sound_pref_v1", soundPref);
+  dbSaveJson("m_custom_ma_v1", customMAs);
+  dbSaveJson("m_t_journal_v1", tJournal);
 }
 
 function syncSoundUI() {
   const bOn = document.getElementById("btn-sound");
-  bOn.textContent = soundPref.on ? "🔊 响铃" : "🔇 静音";
+  bOn.textContent = soundPref.on ? "🔊" : "🔇";
   bOn.classList.toggle("on", !!soundPref.on);
-
   const bScope = document.getElementById("btn-sound-scope");
   const surgeOnly = soundPref.scope === "surge_only";
   bScope.textContent = surgeOnly ? "⚡ 响铃范围: 仅急拉" : "响铃范围: 全部异动";
   bScope.classList.toggle("surge-only", surgeOnly);
 }
 
+function syncBgKeepUI() {
+  if (IS_NATIVE && typeof window.NativeBridge.isBgMonitorRunning === "function") {
+    bgKeepOn = !!window.NativeBridge.isBgMonitorRunning();
+  }
+  const b = document.getElementById("btn-bg-keep");
+  b.classList.toggle("on", bgKeepOn);
+  b.textContent = bgKeepOn ? "🛡️后台开" : "🛡️后台";
+}
+
+function toggleBgKeep() {
+  if (!IS_NATIVE || typeof window.NativeBridge.startBgMonitor !== "function") {
+    alert("后台保活服务仅在安装的安卓 APK 中可用。");
+    return;
+  }
+  if (bgKeepOn) {
+    window.NativeBridge.stopBgMonitor();
+    bgKeepOn = false;
+  } else {
+    saveRadarPrefs();
+    window.NativeBridge.startBgMonitor();
+    bgKeepOn = true;
+  }
+  syncBgKeepUI();
+}
+
 function shouldRingForSignal(sig) {
   if (!soundPref.on) return false;
+  if (sig.type === "T_TARGET" || sig.type === "T_STOP") return true;
   if (soundPref.scope === "surge_only") return sig.type === "SURGE_SPIKE";
   return true;
 }
@@ -930,9 +1075,9 @@ function triggerSignalSoundAndNotify(sig) {
   const ring = shouldRingForSignal(sig);
   nativeNotify(`${sig.tag} ${sig.name} (${fmtPct(sig.pct_chg)})`, `${sig.action} · ${sig.reason}`, ring ? 260 : 0);
   if (!ring) return;
-  const isSurge = sig.type === "SURGE_SPIKE";
-  nativePlayTone(isSurge);
-  const prefix = isSurge ? "急拉提醒" : "异动注意";
+  const isUpTone = sig.type === "SURGE_SPIKE" || sig.type === "ORB_LONG" || sig.type === "T_TARGET";
+  nativePlayTone(isUpTone);
+  const prefix = sig.type === "SURGE_SPIKE" ? "急拉提醒" : sig.type === "T_TARGET" ? "做T目标到位" : "异动注意";
   const tagClean = sig.tag.replace(/[^\u4e00-\u9fa5]/g, "");
   setTimeout(() => nativeSpeak(`${prefix}，${sig.name}，${tagClean}，${sig.action}`), 320);
 }
@@ -940,25 +1085,24 @@ function triggerSignalSoundAndNotify(sig) {
 function detectSignals(code, name, quote, minEntry, ovRegime) {
   const prevClose = quote.prev_close || (minEntry.bars[0] ? minEntry.bars[0].price : quote.price);
   if (!(prevClose > 0)) return null;
-  const nowBj = getBeijingNow();
-  const nowHHMM = fmtHHMM(nowBj);
+  const nowBj = getBeijingNow(), nowHHMM = fmtHHMM(nowBj);
   const todayIso = quote.quote_date || fmtDateISO(nowBj);
   const barMins = minEntry.barMins || 1;
   let merged = minEntry.bars.map(b => ({ ...b }));
 
   if (!merged.length && quote.price > 0) {
-    const k = `${code}_${todayIso}`;
-    const map = _fallbackTickHist.get(k) || new Map();
-    map.set(nowHHMM, { time: nowHHMM, price: quote.price, vol: 0, vwap: quote.price });
+    const k = `${code}_${todayIso}`, map = _fallbackTickHist.get(k) || new Map();
+    map.set(nowHHMM, { time: nowHHMM, price: quote.price, high: quote.price, low: quote.price, vol: 0, vwap: quote.price });
     _fallbackTickHist.set(k, map);
     merged = Array.from(map.keys()).sort().map(t => ({ ...map.get(t) }));
   } else if (merged.length && quote.price > 0) {
     const sameDay = !minEntry.barDate || minEntry.barDate === todayIso;
     if (sameDay) {
       const last = merged[merged.length - 1];
-      if (last.time === nowHHMM) last.price = quote.price;
-      else if (nowHHMM >= "09:30" && nowHHMM <= "15:00" && !(nowHHMM >= "11:31" && nowHHMM <= "12:59") && nowHHMM > last.time) {
-        merged.push({ time: nowHHMM, price: quote.price, vol: last.vol, vwap: last.vwap });
+      if (last.time === nowHHMM) {
+        last.price = quote.price; last.high = Math.max(last.high || quote.price, quote.price); last.low = Math.min(last.low || quote.price, quote.price);
+      } else if (nowHHMM >= "09:30" && nowHHMM <= "15:00" && !(nowHHMM >= "11:31" && nowHHMM <= "12:59") && nowHHMM > last.time) {
+        merged.push({ time: nowHHMM, price: quote.price, high: quote.price, low: quote.price, vol: last.vol, vwap: last.vwap });
       }
     }
   }
@@ -968,11 +1112,19 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
   const b5 = Math.max(1, Math.round(5 / barMins));
   const b15 = Math.max(3, Math.round(15 / barMins));
   const ageStall = Math.max(1, Math.round(5 / barMins));
-  const ageLong = Math.max(2, Math.round(10 / barMins));
   const minStart = barMins === 1 ? 4 : 1;
 
-  const signals = [];
-  const lastFired = {};
+  // 开盘 15m ORB 区间
+  const orbSlice = merged.filter(x => x.time <= "09:45");
+  const orbReady = orbSlice.length >= (barMins === 1 ? 10 : 3);
+  const orbHigh = orbReady ? Math.max(...orbSlice.map(x => x.high || x.price)) : null;
+  const orbLow = orbReady ? Math.min(...orbSlice.map(x => x.low || x.price)) : null;
+  let orbTriggers = 0, orbLastDir = 0;
+
+  // 首次破均线状态机
+  let vwapArmed = false;
+
+  const signals = [], lastFired = {};
   let runHigh = merged[0].price, runHighIdx = 0, maxVdev = 0, cumVol = 0;
 
   for (let i = 0; i < merged.length; i++) {
@@ -983,13 +1135,15 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
     const pctChg = ((px - prevClose) / prevClose) * 100;
     const vdev = vwap > 0 ? ((px - vwap) / vwap) * 100 : 0;
     if (vdev > maxVdev) maxVdev = vdev;
+
+    const hiPct = ((runHigh - prevClose) / prevClose) * 100;
+    if ((hiPct >= Math.max(0.85, radarCfg.stall) || maxVdev >= 0.55) && vdev >= 0.05) vwapArmed = true;
+
     if (i < minStart || t < "09:34") continue;
 
-    const p3 = merged[Math.max(0, i - b3)].price;
-    const p5 = merged[Math.max(0, i - b5)].price;
+    const p3 = merged[Math.max(0, i - b3)].price, p5 = merged[Math.max(0, i - b5)].price;
     const ret3 = p3 > 0 ? ((px - p3) / p3) * 100 : 0;
     const ret5 = p5 > 0 ? ((px - p5) / p5) * 100 : 0;
-
     const histSlice = merged.slice(Math.max(0, i - b15), i);
     const avg15 = histSlice.length ? histSlice.reduce((a, x) => a + x.vol, 0) / histSlice.length : 0;
     const recVol = Math.max(vol, (barMins === 1 && i > 0) ? merged[i - 1].vol : 0);
@@ -1000,6 +1154,7 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
 
     const canFire = k => ((i - (lastFired[k] ?? -999)) * barMins >= radarCfg.cool);
 
+    // 1) 急拉
     const isSurge = barMins === 1 ? (ret3 >= radarCfg.surge || ret5 >= radarCfg.surge * 1.35) : (ret5 >= radarCfg.surge * 1.35);
     if (isSurge && (vr >= radarCfg.vol || vdev >= 0.65) && canFire("SURGE_SPIKE")) {
       lastFired.SURGE_SPIKE = i;
@@ -1007,25 +1162,26 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
       signals.push({
         id: `${code}_${t}_SURGE`, code, name, time: t, type: "SURGE_SPIKE", tag: "⚡急拉",
         price: px, pct_chg: Number(pctChg.toFixed(2)),
-        action: overext ? "远离均线急拉冲顶 · 建议反T先减0.5成" : "放量急拉异动 · 切勿追高，观察能否站稳",
+        action: overext ? "远离均线急拉 · 结合5m红柱缩头可减0.5成" : "放量急拉异动 · 切勿追高",
         reason: `3m ${fmtPct(ret3)} · 量比 ${vr.toFixed(1)}x · 均线 ${fmtPct(vdev)}`
       });
     }
 
+    // 2) 急跌
     const isDrop = barMins === 1 ? (ret3 <= -radarCfg.drop || ret5 <= -radarCfg.drop * 1.35) : (ret5 <= -radarCfg.drop * 1.35);
     if (isDrop && (vr >= radarCfg.vol || vdev <= -0.60) && canFire("PLUNGE_DROP")) {
       lastFired.PLUNGE_DROP = i;
       const lo3 = Math.min(...merged.slice(Math.max(0, i - 2), i + 1).map(x => x.price));
-      const rb = lo3 > 0 ? ((px - lo3) / lo3) * 100 : 0;
-      const hasSup = rb >= 0.15 || (isLatest && imb >= 20);
+      const hasSup = (lo3 > 0 && ((px - lo3) / lo3) * 100 >= 0.15) || (isLatest && imb >= 20);
       signals.push({
         id: `${code}_${t}_DROP`, code, name, time: t, type: "PLUNGE_DROP", tag: "🔻急跌",
         price: px, pct_chg: Number(pctChg.toFixed(2)),
-        action: (hasSup && ovRegime !== "WEAK") ? "急跌现承接回勾 · 可轻仓试接0.5成" : "放量急跌风险 · 禁接飞刀，等企稳",
+        action: (hasSup && ovRegime !== "WEAK") ? "急跌现回勾 · 仅作15-30m短反抽参考" : "放量急跌风险 · 禁接飞刀",
         reason: `3m ${fmtPct(ret3)} · 量比 ${vr.toFixed(1)}x · 均线 ${fmtPct(vdev)}`
       });
     }
 
+    // 3) 放量滞涨（已砍掉易卖飞纯横盘）
     const pb = runHigh > 0 ? ((runHigh - px) / runHigh) * 100 : 0;
     const age = i - runHighIdx;
     if ((pctChg >= radarCfg.stall || vdev >= 0.55) && pb <= 0.45 && age >= ageStall && i >= Math.max(2, Math.round(10 / barMins)) && canFire("HIGH_STALL")) {
@@ -1033,26 +1189,48 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
       const avg5 = wSlice.reduce((a, x) => a + x.vol, 0) / wSlice.length;
       const churn = dayAvgV > 0 && avg5 >= dayAvgV * 1.25;
       const heavyAsk = isLatest && imb <= -20;
-      if (ret5 <= 0.12 && px < runHigh * 0.9992 && (churn || heavyAsk || age >= ageLong)) {
+      if (ret5 <= 0.12 && px < runHigh * 0.9992 && (churn || heavyAsk)) {
         lastFired.HIGH_STALL = i;
         signals.push({
-          id: `${code}_${t}_STALL`, code, name, time: t, type: "HIGH_STALL", tag: "⚠️滞涨",
+          id: `${code}_${t}_STALL`, code, name, time: t, type: "HIGH_STALL", tag: "⚠️放量滞涨",
           price: px, pct_chg: Number(pctChg.toFixed(2)),
-          action: "高位滞涨派发风险 · 建议先减0.5成落袋",
+          action: "高位放量/重卖压滞涨 · 建议先减0.5成",
           reason: `${age * barMins}m未创新高(回撤${pb.toFixed(2)}%) · 涨幅 ${fmtPct(pctChg)}`
         });
       }
     }
 
-    const hiPct = ((runHigh - prevClose) / prevClose) * 100;
-    if ((hiPct >= Math.max(0.85, radarCfg.stall) || maxVdev >= 0.55) && vdev <= -0.25 && ret3 <= -0.18 && canFire("VWAP_BREAKDOWN")) {
+    // 4) 首次冲高破均线（状态机去重）
+    if (vwapArmed && vdev <= -0.25 && ret3 <= -0.15) {
+      vwapArmed = false;
       lastFired.VWAP_BREAKDOWN = i;
       signals.push({
-        id: `${code}_${t}_VWAP`, code, name, time: t, type: "VWAP_BREAKDOWN", tag: "🛡️破均线",
+        id: `${code}_${t}_VWAP`, code, name, time: t, type: "VWAP_BREAKDOWN", tag: "🛡️首次破线",
         price: px, pct_chg: Number(pctChg.toFixed(2)),
-        action: "冲高砸穿均价线 · 防弱势阴跌，慎低吸",
-        reason: `曾冲 ${fmtPct(hiPct)}，现破VWAP(${fmtPct(vdev)})`
+        action: "冲高后首次砸穿VWAP · 防阴跌，慎低吸",
+        reason: `曾冲 ${fmtPct(hiPct)}，首次破均线(${fmtPct(vdev)})`
       });
+    }
+
+    // 5) S2 开盘15m ORB 顺势突破
+    if (orbReady && orbHigh && orbLow && orbTriggers < 2 && t >= "09:46" && t <= "14:15") {
+      if (px > orbHigh * 1.0015 && px > vwap && vr >= 1.1 && orbLastDir !== 1 && canFire("ORB_BREAK")) {
+        orbTriggers++; orbLastDir = 1; lastFired.ORB_BREAK = i;
+        signals.push({
+          id: `${code}_${t}_ORB_L`, code, name, time: t, type: "ORB_LONG", tag: "📈ORB突破",
+          price: px, pct_chg: Number(pctChg.toFixed(2)),
+          action: `S2破15m高点(${orbHigh.toFixed(3)}) · 顺势正T0.5成，破VWAP止损`,
+          reason: `15m区间[${orbLow.toFixed(3)},${orbHigh.toFixed(3)}] · 量比 ${vr.toFixed(1)}x`
+        });
+      } else if (px < orbLow * 0.9985 && px < vwap && vr >= 1.1 && orbLastDir !== -1 && canFire("ORB_BREAK")) {
+        orbTriggers++; orbLastDir = -1; lastFired.ORB_BREAK = i;
+        signals.push({
+          id: `${code}_${t}_ORB_S`, code, name, time: t, type: "ORB_SHORT", tag: "📉ORB破位",
+          price: px, pct_chg: Number(pctChg.toFixed(2)),
+          action: `S2破15m低点(${orbLow.toFixed(3)}) · 顺势反T0.5成，站回VWAP止损`,
+          reason: `15m区间[${orbLow.toFixed(3)},${orbHigh.toFixed(3)}] · 量比 ${vr.toFixed(1)}x`
+        });
+      }
     }
   }
 
@@ -1068,18 +1246,107 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
 
   return {
     code, name: quote.name || name, price: last.price, prev_close: prevClose,
+    open: quote.open, high: quote.high, low: quote.low, volume: quote.volume, quote_date: todayIso,
     pct_chg: Number((((last.price - prevClose) / prevClose) * 100).toFixed(2)),
     vwap: last.vwap, vwap_dev: last.vwap > 0 ? Number((((last.price - last.vwap) / last.vwap) * 100).toFixed(2)) : 0,
     ret_3m: ret3Now, amount_yi: quote.amount_yi, imbalance: quote.imbalance,
     bids: quote.bids, asks: quote.asks, active_signal: activeSig,
     source: minEntry.source, bar_mins: barMins, bar_count: merged.length,
-    times: merged.map(b => b.time),
-    prices: merged.map(b => b.price),
-    vwaps: merged.map(b => b.vwap),
-    vols: merged.map(b => b.vol),
+    times: merged.map(b => b.time), prices: merged.map(b => b.price), vwaps: merged.map(b => b.vwap), vols: merged.map(b => b.vol),
     pct_series: merged.map(b => Number((((b.price - prevClose) / prevClose) * 100).toFixed(2))),
     signals
   };
+}
+
+// ============================================================
+// 自定义均线管理 & 0.5成 做 T 记账条
+// ============================================================
+function renderMaBar() {
+  const bar = document.getElementById("ma-bar");
+  const show = isKlineTf() || chartMode === "single";
+  bar.classList.toggle("show", show);
+  if (!show) return;
+  document.getElementById("ma-chips").innerHTML = customMAs.map((m, i) => {
+    const col = MA_PALETTE[i % MA_PALETTE.length];
+    return `<span class="ma-chip ${m.on ? '' : 'off'}" style="color:${col}; border-color:${m.on ? col : 'var(--border)'};" onclick="toggleMA(${m.p})">MA${m.p} <span onclick="removeMA(${m.p}, event)">×</span></span>`;
+  }).join("");
+}
+function toggleMA(p) { const it = customMAs.find(x => x.p === p); if (it) { it.on = !it.on; saveRadarPrefs(); renderMaBar(); refreshRadarView(); } }
+function removeMA(p, ev) { ev.stopPropagation(); customMAs = customMAs.filter(x => x.p !== p); saveRadarPrefs(); renderMaBar(); refreshRadarView(); }
+function addCustomMA() {
+  const inp = document.getElementById("inp-ma-period");
+  const p = Math.round(Number(inp.value));
+  if (!Number.isFinite(p) || p < 2 || p > 500) return;
+  if (!customMAs.some(x => x.p === p)) { customMAs.push({ p, on: true }); customMAs.sort((a, b) => a.p - b.p); saveRadarPrefs(); }
+  inp.value = ""; renderMaBar(); refreshRadarView();
+}
+
+function getActiveT(code) {
+  const rec = tJournal[code];
+  if (!rec) return null;
+  if (rec.date !== fmtDateISO(getBeijingNow())) { delete tJournal[code]; saveRadarPrefs(); return null; }
+  return rec;
+}
+function recordT(side) {
+  if (!radarSnapshot) return;
+  const t = radarSnapshot.etfs.find(e => e.code === focusCode);
+  if (!t || !(t.price > 0)) return;
+  const tgtPct = Math.max(0.2, Math.min(5.0, fNum(document.getElementById("inp-t-tgt")?.value, 0.50)));
+  const entry = t.price;
+  const targetPx = side === "SELL" ? Number((entry * (1 - (tgtPct + 0.03) / 100)).toFixed(4)) : Number((entry * (1 + (tgtPct + 0.03) / 100)).toFixed(4));
+  const stopPx = side === "SELL" ? Number((entry * 1.0055).toFixed(4)) : Number((entry * 0.9945).toFixed(4));
+  tJournal[focusCode] = { date: fmtDateISO(getBeijingNow()), code: focusCode, name: t.name, side, entry, targetPct: tgtPct, targetPx, stopPx, alertedTarget: false, alertedStop: false };
+  saveRadarPrefs(); renderTBar(); refreshRadarView();
+}
+function clearT() { delete tJournal[focusCode]; saveRadarPrefs(); renderTBar(); refreshRadarView(); }
+
+function checkTAlerts(etfs) {
+  let chg = false;
+  for (const e of etfs) {
+    const rec = getActiveT(e.code); if (!rec || !(e.price > 0)) continue;
+    const hitT = rec.side === "SELL" ? e.price <= rec.targetPx : e.price >= rec.targetPx;
+    const hitS = rec.side === "SELL" ? e.price >= rec.stopPx : e.price <= rec.stopPx;
+    if (hitT && !rec.alertedTarget) {
+      rec.alertedTarget = true; chg = true;
+      const sig = { code: e.code, name: e.name, time: fmtHHMM(getBeijingNow()), type: "T_TARGET", tag: "🎯T到位", price: e.price, pct_chg: e.pct_chg, action: rec.side === "SELL" ? `已跌至目标接回价 ${rec.targetPx}` : `已涨至目标止盈价 ${rec.targetPx}`, reason: `成本 ${rec.entry} · 净差 +${rec.targetPct}%` };
+      showToast(sig); triggerSignalSoundAndNotify(sig);
+    } else if (hitS && !rec.alertedStop) {
+      rec.alertedStop = true; chg = true;
+      const sig = { code: e.code, name: e.name, time: fmtHHMM(getBeijingNow()), type: "T_STOP", tag: "🛑T防守", price: e.price, pct_chg: e.pct_chg, action: `触及0.55%防守线 ${rec.stopPx}`, reason: `成本 ${rec.entry} · 严控风险` };
+      showToast(sig); triggerSignalSoundAndNotify(sig);
+    }
+  }
+  if (chg) saveRadarPrefs();
+}
+
+function renderTBar() {
+  const bar = document.getElementById("t-bar");
+  const etfs = (radarSnapshot && radarSnapshot.etfs) || [];
+  const t = etfs.find(e => e.code === focusCode) || etfs[0];
+  if (!t) { bar.innerHTML = ""; return; }
+  const rec = getActiveT(t.code);
+  if (!rec) {
+    bar.classList.remove("has-pos");
+    bar.innerHTML = `
+      <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+        <button class="sell-btn" style="padding:3px 7px;" onclick="recordT('SELL')">记卖0.5成</button>
+        <button class="buy-btn" style="padding:3px 7px;" onclick="recordT('BUY')">记买0.5成</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:4px;">
+        <span class="sub-muted">目标%</span><input id="inp-t-tgt" type="number" step="0.05" value="0.50" />
+      </div>`;
+  } else {
+    bar.classList.add("has-pos");
+    const rawDiff = rec.side === "SELL" ? ((rec.entry - t.price) / rec.entry) * 100 : ((t.price - rec.entry) / rec.entry) * 100;
+    const netPct = rawDiff - 0.03;
+    bar.innerHTML = `
+      <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+        <b style="color:${rec.side === 'SELL' ? '#fca5a5' : '#6ee7b7'};">${rec.side === 'SELL' ? '已卖' : '已买'}@${rec.entry.toFixed(3)}</b>
+        <b class="${clsNum(netPct)}">${fmtPct(netPct)}</b>
+        <span class="sub-muted">目标<b style="color:#6ee7b7;">${rec.targetPx.toFixed(3)}</b></span>
+      </div>
+      <button style="padding:2px 7px; font-size:10px;" onclick="clearT()">✓配对</button>`;
+  }
 }
 
 async function fetchOverseas() {
@@ -1087,17 +1354,13 @@ async function fetchOverseas() {
   if (overseasCache.data && now - overseasCache.ts < 60000) return overseasCache.data;
   let raw = {};
   try { raw = await fetchTencentQuotes(OVERSEAS_SYMBOLS.map(x => x[0])); } catch (e) {}
-  const items = OVERSEAS_SYMBOLS.map(([sym, label]) => ({
-    symbol: sym, label, pct_chg: raw[sym] && raw[sym].price > 0 ? raw[sym].pct_chg : null
-  }));
+  const items = OVERSEAS_SYMBOLS.map(([sym, label]) => ({ symbol: sym, label, pct_chg: raw[sym] && raw[sym].price > 0 ? raw[sym].pct_chg : null }));
   const byS = Object.fromEntries(items.filter(x => x.pct_chg !== null).map(x => [x.symbol, x.pct_chg]));
   const score = 0.45 * (byS["usSOXX.OQ"] ?? byS["usQQQ.OQ"] ?? 0) + 0.25 * (byS["usEWY.N"] ?? 0) + 0.30 * (byS["hkHSTECH"] ?? 0);
   const regime = score <= -0.8 ? "WEAK" : score >= 0.8 ? "STRONG" : "NEUTRAL";
-  const hint = regime === "WEAK"
-    ? "外围偏弱：急拉优先反T减0.5成，急跌禁接飞刀"
-    : regime === "STRONG"
-    ? "外围偏强：初段急拉慎卖飞，重点盯滞涨与破均线"
-    : "外围中性（A股弱势震荡常态）：冲高滞涨果断落袋";
+  const hint = regime === "WEAK" ? "外围偏弱：急拉优先反T减0.5成，急跌禁接飞刀"
+    : regime === "STRONG" ? "外围偏强：初段急拉慎卖飞，盯ORB突破与首次破均线"
+    : "外围中性：放量滞涨果断落袋，顺势ORB控损执行";
   const data = { items, regime, hint };
   overseasCache = { ts: now, data };
   return data;
@@ -1107,16 +1370,11 @@ async function pollRadarOnce() {
   try {
     const syms = watchlist.map(c => `${inferMarket(c)}${c}`);
     const [quotes, overseas, ...minList] = await Promise.all([
-      fetchTencentQuotes(syms),
-      fetchOverseas(),
-      ...syms.map(s => fetchMinuteBarsMulti(s))
+      fetchTencentQuotes(syms), fetchOverseas(), ...syms.map(s => fetchMinuteBarsMulti(s))
     ]);
-
-    const etfs = [];
-    const allSigs = [];
+    const etfs = [], allSigs = [];
     watchlist.forEach((code, idx) => {
-      const q = quotes[syms[idx]];
-      if (!q) return;
+      const q = quotes[syms[idx]]; if (!q) return;
       const m = detectSignals(code, code, q, minList[idx], overseas.regime);
       if (m) { etfs.push(m); allSigs.push(...m.signals); }
     });
@@ -1130,12 +1388,12 @@ async function pollRadarOnce() {
       fresh.forEach(s => seenSigIds.add(s.id));
       if (fresh.length) {
         fresh.slice(0, 2).forEach(s => showToast(s));
-        // 优先响铃播报急拉信号
         const prioSig = fresh.find(s => s.type === "SURGE_SPIKE") || fresh[0];
         triggerSignalSoundAndNotify(prioSig);
       }
     }
 
+    checkTAlerts(etfs);
     radarSnapshot = { fetched_at: fmtHHMMSS(getBeijingNow()), overseas, etfs, signals: allSigs.slice(0, 50) };
     if (activeTab === "radar") renderRadarAll();
   } catch (e) {
@@ -1148,16 +1406,22 @@ async function pollRadarOnce() {
 
 function scheduleRadar() {
   clearTimeout(radarTimer);
-  if (pollSec > 0 && activeTab === "radar") {
-    radarTimer = setTimeout(pollRadarOnce, pollSec * 1000);
-  }
+  if (pollSec > 0 && activeTab === "radar") radarTimer = setTimeout(pollRadarOnce, pollSec * 1000);
+}
+
+function sigColor(type) {
+  if (type === "SURGE_SPIKE") return "#ef4444";
+  if (type === "PLUNGE_DROP") return "#10b981";
+  if (type === "HIGH_STALL") return "#f59e0b";
+  if (type === "ORB_LONG") return "#22d3ee";
+  if (type === "ORB_SHORT") return "#f472b6";
+  return "#a78bfa";
 }
 
 function renderRadarAll() {
   if (!radarSnapshot) return;
   const { fetched_at, overseas, etfs, signals } = radarSnapshot;
-  const nowBj = getBeijingNow();
-  const hhmm = fmtHHMM(nowBj);
+  const nowBj = getBeijingNow(), hhmm = fmtHHMM(nowBj);
   const inSession = nowBj.getDay() >= 1 && nowBj.getDay() <= 5 && ((hhmm >= "09:30" && hhmm <= "11:30") || (hhmm >= "13:00" && hhmm <= "15:00"));
   const topPill = document.getElementById("top-pill");
   topPill.textContent = `${inSession ? "盘中" : "休市"} ${fetched_at}`;
@@ -1166,9 +1430,7 @@ function renderRadarAll() {
   document.getElementById("ov-items").innerHTML = overseas.items.map(x =>
     `<span class="ov-chip"><span class="sub-muted">${x.label}</span><strong class="${clsNum(x.pct_chg || 0)}">${x.pct_chg !== null ? fmtPct(x.pct_chg) : "--"}</strong></span>`
   ).join("");
-  const oh = document.getElementById("ov-hint");
-  oh.textContent = overseas.hint;
-  oh.className = `ov-hint ${overseas.regime}`;
+  const oh = document.getElementById("ov-hint"); oh.textContent = overseas.hint; oh.className = `ov-hint ${overseas.regime}`;
 
   if (etfs.length && !etfs.some(e => e.code === focusCode)) focusCode = etfs[0].code;
   const sel = document.getElementById("ind-target-sel");
@@ -1176,11 +1438,67 @@ function renderRadarAll() {
   if (sel.innerHTML !== optHtml) sel.innerHTML = optHtml;
   sel.value = focusCode;
 
-  renderRadarMainChart(etfs);
-  renderRadarSubIndicators(etfs);
+  renderTBar();
+  if (!isKlineTf()) {
+    renderRadarMainChart(etfs);
+    renderRadarSubIndicators(etfs);
+  }
   renderWatchlistGrid(etfs);
   renderAlerts(signals);
   renderOrderBook(etfs);
+}
+
+async function renderMobileKline() {
+  const etf = (radarSnapshot && radarSnapshot.etfs.find(e => e.code === focusCode)) || null;
+  document.getElementById("radar-chart-meta").textContent = `加载 ${focusCode} ${TF_NAMES[timeframe]}...`;
+  const entry = await fetchDailyKlineForCode(focusCode);
+  let bars = entry.bars.map(x => ({ ...x }));
+
+  // 融合当日实时价
+  if (etf && etf.price > 0) {
+    const qd = etf.quote_date || fmtDateISO(getBeijingNow());
+    const o = etf.open > 0 ? etf.open : etf.price;
+    const h = Math.max(etf.high || etf.price, etf.price, o);
+    const l = Math.min(etf.low > 0 ? etf.low : etf.price, etf.price, o);
+    const liveBar = { date: qd, open: o, high: h, low: l, close: etf.price, vol: etf.volume || 0 };
+    if (bars.length && bars[bars.length - 1].date === qd) bars[bars.length - 1] = liveBar;
+    else if (!bars.length || qd > bars[bars.length - 1].date) bars.push(liveBar);
+  }
+  const agg = aggregateDailyBars(bars, timeframe);
+  if (!agg.length) { document.getElementById("radar-chart-meta").textContent = "暂无历史 K 线数据"; return; }
+
+  const dates = agg.map(x => x.date);
+  const ohlc = agg.map(x => [Number(x.open.toFixed(4)), Number(x.close.toFixed(4)), Number(x.low.toFixed(4)), Number(x.high.toFixed(4))]);
+  const closes = agg.map(x => x.close), highs = agg.map(x => x.high), lows = agg.map(x => x.low), vols = agg.map(x => x.vol);
+  const lastC = closes[closes.length - 1], prevC = closes.length >= 2 ? closes[closes.length - 2] : lastC;
+  const chg = prevC > 0 ? ((lastC - prevC) / prevC) * 100 : 0;
+
+  document.getElementById("radar-chart-meta").textContent =
+    `${(etf && etf.name) || focusCode}(${focusCode}) · ${TF_NAMES[timeframe]} ${agg.length}根 · ${lastC.toFixed(3)} (${fmtPct(chg)})`;
+
+  const series = [{
+    name: TF_NAMES[timeframe], type: "candlestick", data: ohlc,
+    itemStyle: { color: "#ef4444", color0: "#10b981", borderColor: "#ef4444", borderColor0: "#10b981" }
+  }];
+  customMAs.forEach((m, i) => {
+    if (!m.on) return;
+    const col = MA_PALETTE[i % MA_PALETTE.length];
+    series.push({ name: `MA${m.p}`, type: "line", showSymbol: false, smooth: 0.1, lineStyle: { width: 1.2, color: col }, itemStyle: { color: col }, data: calcStrictMA(closes, m.p) });
+  });
+
+  const startPct = dates.length > 70 ? Math.max(0, Math.round((1 - 70 / dates.length) * 100)) : 0;
+  radarMainChart.setOption({
+    backgroundColor: "transparent", animation: false,
+    tooltip: { trigger: "axis", axisPointer: { type: "cross" }, backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10 } },
+    legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10 }, itemWidth: 10 },
+    grid: { left: 46, right: 12, top: 28, bottom: 26 },
+    dataZoom: [{ type: "inside", xAxisIndex: 0, start: startPct, end: 100 }],
+    xAxis: { type: "category", data: dates, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+    yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1a2538" } } },
+    series
+  }, true);
+
+  renderSubGeneric({ axis: dates, rawTimes: null, prices: closes, highs, lows, vols, vwaps: null, barW: 4, isKline: true, startPct });
 }
 
 function renderRadarMainChart(etfs) {
@@ -1192,24 +1510,20 @@ function renderRadarMainChart(etfs) {
     const srcs = Array.from(new Set(list.map(e => `${e.source}(${e.bar_count})`))).join(" · ");
     document.getElementById("radar-chart-meta").textContent = `同图 ${list.length} 只 · 源: ${srcs}`;
 
-    let allV = [0];
-    list.forEach(e => e.pct_series.forEach(v => allV.push(v)));
-    const mn = Math.min(...allV), mx = Math.max(...allV);
-    const pad = Math.max(0.25, (mx - mn) * 0.14);
+    let allV = [0]; list.forEach(e => e.pct_series.forEach(v => allV.push(v)));
+    const mn = Math.min(...allV), mx = Math.max(...allV), pad = Math.max(0.25, (mx - mn) * 0.14);
 
     const series = list.map((e, sIdx) => {
       const col = COLORS[etfs.findIndex(x => x.code === e.code) % COLORS.length];
       const map = new Map(e.times.map((t, i) => [t, e.pct_series[i]]));
-      const data = axis.map(t => (map.has(t) ? map.get(t) : null));
       const mps = e.signals.map(s => ({
-        coord: [s.time, s.pct_chg], value: s.tag, symbolSize: 32,
-        itemStyle: { color: s.type === "SURGE_SPIKE" ? "#ef4444" : s.type === "PLUNGE_DROP" ? "#10b981" : s.type === "HIGH_STALL" ? "#f59e0b" : "#a78bfa" },
-        label: { color: "#0b1120", fontSize: 9, fontWeight: "bold" }
+        coord: [s.time, s.pct_chg], value: s.tag.replace("首次", "").replace("放量", ""), symbolSize: 32,
+        itemStyle: { color: sigColor(s.type) }, label: { color: "#0b1120", fontSize: 9, fontWeight: "bold" }
       }));
       return {
         name: e.name, type: "line", smooth: 0.15, showSymbol: e.bar_count <= 3, connectNulls: true,
         lineStyle: { width: e.code === focusCode ? 2.4 : 1.7, color: col }, itemStyle: { color: col },
-        data, markPoint: { data: mps },
+        data: axis.map(t => (map.has(t) ? map.get(t) : null)), markPoint: { data: mps },
         markLine: sIdx === 0 ? { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#475569", width: 1 }, label: { show: false }, data: [{ yAxis: 0 }] } : undefined
       };
     });
@@ -1219,32 +1533,53 @@ function renderRadarMainChart(etfs) {
       tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
       legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 11 }, itemWidth: 12 },
       grid: { left: 46, right: 12, top: 28, bottom: 20 },
-      xAxis: { type: "category", boundaryGap: false, data: axis, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 10, interval: (_, v) => MAJOR_TICKS.has(v), formatter: v => v === "11:30" ? "11:30" : v } },
+      xAxis: { type: "category", boundaryGap: false, data: axis, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 10, interval: (_, v) => MAJOR_TICKS.has(v) } },
       yAxis: { type: "value", min: Number((mn - pad).toFixed(2)), max: Number((mx + pad).toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 10, formatter: v => `${v > 0 ? "+" : ""}${v.toFixed(1)}%` }, splitLine: { lineStyle: { color: "#1a2538" } } },
       series
     }, true);
   } else {
     const t = etfs.find(e => e.code === focusCode) || etfs[0];
-    const axis = buildFullDayAxis(t.times);
-    const pMap = new Map(t.times.map((tm, i) => [tm, t.prices[i]]));
-    const vMap = new Map(t.times.map((tm, i) => [tm, t.vwaps[i]]));
-    document.getElementById("radar-chart-meta").textContent = `${t.name}(${t.code}) 现价 ${t.price} (${fmtPct(t.pct_chg)}) · VWAP ${t.vwap}`;
+    const src = timeframe === "5m" ? aggregateIntraday5m(t) : t;
+    const axis = buildFullDayAxis(src.times);
+    const pMap = new Map(src.times.map((tm, i) => [tm, src.prices[i]]));
+    const vMap = new Map(src.times.map((tm, i) => [tm, src.vwaps[i]]));
+    document.getElementById("radar-chart-meta").textContent = `${t.name}(${t.code}) ${timeframe} · 价 ${t.price} (${fmtPct(t.pct_chg)}) · VWAP ${t.vwap}`;
+
     const mps = t.signals.map(s => ({
-      coord: [s.time, s.price], value: s.tag, symbolSize: 34,
-      itemStyle: { color: s.type === "SURGE_SPIKE" ? "#ef4444" : s.type === "PLUNGE_DROP" ? "#10b981" : s.type === "HIGH_STALL" ? "#f59e0b" : "#a78bfa" },
-      label: { color: "#0b1120", fontSize: 9, fontWeight: "bold" }
+      coord: [s.time, s.price], value: s.tag.replace("首次", "").replace("放量", ""), symbolSize: 34,
+      itemStyle: { color: sigColor(s.type) }, label: { color: "#0b1120", fontSize: 9, fontWeight: "bold" }
     }));
+    const mLines = [{ yAxis: t.prev_close, lineStyle: { color: "#64748b" }, label: { show: false } }];
+    const rec = getActiveT(t.code);
+    if (rec) {
+      mLines.push(
+        { yAxis: rec.entry, lineStyle: { color: "#38bdf8" }, label: { position: "insideEndTop", formatter: `本${rec.entry.toFixed(3)}`, color: "#38bdf8", fontSize: 9 } },
+        { yAxis: rec.targetPx, lineStyle: { color: "#10b981" }, label: { position: "insideEndTop", formatter: `标${rec.targetPx.toFixed(3)}`, color: "#6ee7b7", fontSize: 9 } },
+        { yAxis: rec.stopPx, lineStyle: { color: "#f59e0b" }, label: { position: "insideEndBottom", formatter: `防${rec.stopPx.toFixed(3)}`, color: "#fcd34d", fontSize: 9 } }
+      );
+    }
+
+    const series = [
+      { name: "现价", type: "line", showSymbol: t.bar_count <= 3, connectNulls: true, lineStyle: { width: 2.1, color: "#38bdf8" }, data: axis.map(x => pMap.has(x) ? pMap.get(x) : null), markPoint: { data: mps }, markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed" }, data: mLines } },
+      { name: "VWAP", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.5, color: "#facc15" }, data: axis.map(x => vMap.has(x) ? vMap.get(x) : null) }
+    ];
+    customMAs.forEach((m, i) => {
+      if (!m.on) return;
+      const maV = calcStrictMA(src.prices, m.p);
+      if (!maV.some(x => x !== null)) return;
+      const col = MA_PALETTE[i % MA_PALETTE.length];
+      const mm = new Map(src.times.map((tm, idx) => [tm, maV[idx]]));
+      series.push({ name: `MA${m.p}`, type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.1, color: col, opacity: 0.85 }, data: axis.map(x => mm.has(x) ? mm.get(x) : null) });
+    });
+
     radarMainChart.setOption({
       backgroundColor: "transparent", animation: false,
       tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 11 } },
+      legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10 }, itemWidth: 10 },
       grid: { left: 48, right: 12, top: 28, bottom: 20 },
       xAxis: { type: "category", boundaryGap: false, data: axis, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 10, interval: (_, v) => MAJOR_TICKS.has(v) } },
       yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1a2538" } } },
-      series: [
-        { name: "现价", type: "line", showSymbol: t.bar_count <= 3, connectNulls: true, lineStyle: { width: 2.1, color: "#38bdf8" }, data: axis.map(x => pMap.has(x) ? pMap.get(x) : null), markPoint: { data: mps }, markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#64748b" }, label: { show: false }, data: [{ yAxis: t.prev_close }] } },
-        { name: "VWAP", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.5, color: "#facc15" }, data: axis.map(x => vMap.has(x) ? vMap.get(x) : null) }
-      ]
+      series
     }, true);
   }
 }
@@ -1252,24 +1587,42 @@ function renderRadarMainChart(etfs) {
 function renderRadarSubIndicators(etfs) {
   const target = etfs.find(e => e.code === focusCode) || etfs[0];
   if (!target || !target.times.length) return;
-  const { times, prices, vwaps, vols } = target;
-  const axis = buildFullDayAxis(times);
-  const idxMap = new Map(times.map((t, i) => [t, i]));
-  const baseAxis = { type: "category", boundaryGap: false, data: axis, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 9, interval: (_, v) => MAJOR_TICKS.has(v) } };
+  const src = timeframe === "5m" ? aggregateIntraday5m(target) : target;
+  const axis = buildFullDayAxis(src.times);
+  renderSubGeneric({
+    axis, rawTimes: src.times, prices: src.prices, highs: null, lows: null, vols: src.vols, vwaps: src.vwaps,
+    barW: (timeframe === "5m" || target.bar_mins >= 5) ? 5 : 2, isKline: false, startPct: 0
+  });
+}
+
+function renderSubGeneric({ axis, rawTimes, prices, highs, lows, vols, vwaps, barW, isKline, startPct }) {
+  if (!prices.length) return;
+  const idxMap = rawTimes ? new Map(rawTimes.map((t, i) => [t, i])) : null;
+  const align = arr => idxMap ? axis.map(t => (idxMap.has(t) ? arr[idxMap.get(t)] : null)) : arr;
+  const baseAxis = {
+    type: "category", boundaryGap: isKline, data: axis,
+    axisLine: { lineStyle: { color: "#334155" } },
+    axisLabel: isKline ? { color: "#94a3b8", fontSize: 9 } : { color: "#94a3b8", fontSize: 9, interval: (_, v) => MAJOR_TICKS.has(v) }
+  };
   const baseTip = { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10 } };
   const baseGrid = { left: 46, right: 12, top: 8, bottom: 18 };
+  const dz = isKline ? [{ type: "inside", xAxisIndex: 0, start: startPct, end: 100 }] : undefined;
 
   if (activeIndicators.has("vol")) {
     const ma15 = calcSMA(vols, 15);
     const lv = vols[vols.length - 1] || 0, lm = ma15[ma15.length - 1] || 0;
     const vr = lm > 0 ? (lv / lm).toFixed(1) : "1.0";
     document.getElementById("badge-vol").innerHTML = Number(vr) >= 1.8 ? `<span class="sub-badge expand-red">放量 ${vr}x</span>` : `<span class="sub-muted">量比 ${vr}x</span>`;
+    const bars = vols.map((v, i) => {
+      const dn = i > 0 && prices[i] < prices[i - 1], sp = ma15[i] > 0 && v >= ma15[i] * 1.8;
+      return { value: v, itemStyle: { color: dn ? (sp ? "#059669" : "rgba(16,185,129,0.72)") : (sp ? "#f59e0b" : "rgba(239,68,68,0.78)") } };
+    });
     subCharts.vol.setOption({
-      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, xAxis: baseAxis,
+      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, dataZoom: dz, xAxis: baseAxis,
       yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1a2538" } } },
       series: [
-        { name: "量", type: "bar", barMaxWidth: target.bar_mins >= 5 ? 5 : 2, data: axis.map(t => { if (!idxMap.has(t)) return null; const i = idxMap.get(t); const dn = i > 0 && prices[i] < prices[i - 1]; const sp = ma15[i] > 0 && vols[i] >= ma15[i] * 1.8; return { value: vols[i], itemStyle: { color: dn ? (sp ? "#059669" : "rgba(16,185,129,0.72)") : (sp ? "#f59e0b" : "rgba(239,68,68,0.78)") } }; }) },
-        { name: "15均", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#38bdf8" }, data: axis.map(t => idxMap.has(t) ? ma15[idxMap.get(t)] : null) }
+        { name: "量", type: "bar", barMaxWidth: barW, data: align(bars) },
+        { name: "15均", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#38bdf8" }, data: align(ma15) }
       ]
     }, true);
   }
@@ -1287,62 +1640,64 @@ function renderRadarSubIndicators(etfs) {
     else if (sg >= 2) bEl.innerHTML = `<span class="sub-badge shrink-green">绿柱连缩${sg}根 · 跌势趋缓</span>`;
     else bEl.innerHTML = `<span class="sub-badge expand-green">绿柱下杀</span>`;
 
+    const hBars = hist.map((h, i) => {
+      const p = i > 0 ? hist[i - 1] : 0;
+      const col = h >= 0 ? (i > 0 && h < p ? "#f59e0b" : "#ef4444") : (i > 0 && h > p ? "#34d399" : "#059669");
+      return { value: Number(h.toFixed(5)), itemStyle: { color: col } };
+    });
     subCharts.macd.setOption({
-      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, xAxis: baseAxis,
+      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, dataZoom: dz, xAxis: baseAxis,
       yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1a2538" } } },
       series: [
-        { name: "柱", type: "bar", barMaxWidth: target.bar_mins >= 5 ? 5 : 2, data: axis.map(t => { if (!idxMap.has(t)) return null; const i = idxMap.get(t), h = hist[i], p = i > 0 ? hist[i - 1] : 0; const col = h >= 0 ? (i > 0 && h < p ? "#f59e0b" : "#ef4444") : (i > 0 && h > p ? "#34d399" : "#059669"); return { value: Number(h.toFixed(5)), itemStyle: { color: col } }; }) },
-        { name: "DIF", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#38bdf8" }, data: axis.map(t => idxMap.has(t) ? Number(dif[idxMap.get(t)].toFixed(5)) : null) },
-        { name: "DEA", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#facc15" }, data: axis.map(t => idxMap.has(t) ? Number(dea[idxMap.get(t)].toFixed(5)) : null) }
+        { name: "柱", type: "bar", barMaxWidth: barW, data: align(hBars) },
+        { name: "DIF", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#38bdf8" }, data: align(dif.map(x => Number(x.toFixed(5)))) },
+        { name: "DEA", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#facc15" }, data: align(dea.map(x => Number(x.toFixed(5)))) }
       ]
     }, true);
   }
 
   if (activeIndicators.has("rsi")) {
-    const r6 = calcRSI(prices, 6), r12 = calcRSI(prices, 12);
-    const v6 = r6[r6.length - 1] ?? 50;
+    const r6 = calcRSI(prices, 6), r12 = calcRSI(prices, 12), v6 = r6[r6.length - 1] ?? 50;
     document.getElementById("badge-rsi").innerHTML = v6 >= 80 ? `<span class="sub-badge expand-red">超买 ${v6.toFixed(0)}</span>` : v6 <= 20 ? `<span class="sub-badge shrink-green">超卖 ${v6.toFixed(0)}</span>` : `<span class="sub-muted">RSI6=${v6.toFixed(0)}</span>`;
     subCharts.rsi.setOption({
-      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, xAxis: baseAxis,
+      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, dataZoom: dz, xAxis: baseAxis,
       yAxis: { type: "value", min: 0, max: 100, splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1a2538" } } },
       series: [
-        { name: "RSI6", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.4, color: "#f472b6" }, data: axis.map(t => idxMap.has(t) ? r6[idxMap.get(t)] : null), markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#475569" }, label: { show: false }, data: [{ yAxis: 80 }, { yAxis: 20 }] } },
-        { name: "RSI12", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.1, color: "#38bdf8" }, data: axis.map(t => idxMap.has(t) ? r12[idxMap.get(t)] : null) }
+        { name: "RSI6", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.4, color: "#f472b6" }, data: align(r6), markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#475569" }, label: { show: false }, data: [{ yAxis: 80 }, { yAxis: 20 }] } },
+        { name: "RSI12", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.1, color: "#38bdf8" }, data: align(r12) }
       ]
     }, true);
   }
 
   if (activeIndicators.has("kdj")) {
-    const { k, d, j } = calcKDJ(prices, 9);
-    const lj = j[j.length - 1] ?? 50;
+    const { k, d, j } = calcKDJ(prices, 9, highs, lows), lj = j[j.length - 1] ?? 50;
     document.getElementById("badge-kdj").innerHTML = lj >= 85 ? `<span class="sub-badge expand-red">超买 J=${lj.toFixed(0)}</span>` : lj <= 15 ? `<span class="sub-badge shrink-green">超卖 J=${lj.toFixed(0)}</span>` : `<span class="sub-muted">J=${lj.toFixed(0)}</span>`;
     subCharts.kdj.setOption({
-      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, xAxis: baseAxis,
+      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, dataZoom: dz, xAxis: baseAxis,
       yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1a2538" } } },
       series: [
-        { name: "K", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#38bdf8" }, data: axis.map(t => idxMap.has(t) ? k[idxMap.get(t)] : null) },
-        { name: "D", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#facc15" }, data: axis.map(t => idxMap.has(t) ? d[idxMap.get(t)] : null) },
-        { name: "J", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.4, color: "#c084fc" }, data: axis.map(t => idxMap.has(t) ? j[idxMap.get(t)] : null) }
+        { name: "K", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#38bdf8" }, data: align(k) },
+        { name: "D", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.2, color: "#facc15" }, data: align(d) },
+        { name: "J", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.4, color: "#c084fc" }, data: align(j) }
       ]
     }, true);
   }
 
-  if (activeIndicators.has("vwapdev")) {
+  if (!isKline && activeIndicators.has("vwapdev") && vwaps) {
     const devs = prices.map((p, i) => vwaps[i] > 0 ? Number((((p - vwaps[i]) / vwaps[i]) * 100).toFixed(2)) : 0);
     const ld = devs[devs.length - 1] ?? 0;
     document.getElementById("badge-vwapdev").innerHTML = ld >= 0.65 ? `<span class="sub-badge shrink-red">过热 ${fmtPct(ld)}</span>` : ld <= -0.65 ? `<span class="sub-badge shrink-green">超跌 ${fmtPct(ld)}</span>` : `<span class="sub-muted">${fmtPct(ld)}</span>`;
     subCharts.vwapdev.setOption({
       backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, xAxis: baseAxis,
       yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 9, formatter: v => `${v}%` }, splitLine: { lineStyle: { color: "#1a2538" } } },
-      series: [{ name: "VWAP%", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.5, color: "#fb923c" }, areaStyle: { color: "rgba(251,146,60,0.12)" }, data: axis.map(t => idxMap.has(t) ? devs[idxMap.get(t)] : null), markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#475569" }, label: { show: false }, data: [{ yAxis: 0.65 }, { yAxis: 0 }, { yAxis: -0.65 }] } }]
+      series: [{ name: "VWAP%", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.5, color: "#fb923c" }, areaStyle: { color: "rgba(251,146,60,0.12)" }, data: align(devs), markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#475569" }, label: { show: false }, data: [{ yAxis: 0.65 }, { yAxis: 0 }, { yAxis: -0.65 }] } }]
     }, true);
   }
 }
 
 function renderWatchlistGrid(etfs) {
   document.getElementById("etf-grid").innerHTML = etfs.map((e, idx) => {
-    const col = COLORS[idx % COLORS.length];
-    const sig = e.active_signal;
+    const col = COLORS[idx % COLORS.length], sig = e.active_signal;
     return `
       <div class="etf-tile ${e.code === focusCode ? 'selected' : ''} ${sig ? 'alert-hot' : ''}" onclick="focusOnCode('${e.code}', false)">
         <div class="tile-top">
@@ -1372,10 +1727,7 @@ function renderWatchlistGrid(etfs) {
 function renderAlerts(signals) {
   document.getElementById("sig-cnt").textContent = signals.length;
   const box = document.getElementById("alert-feed");
-  if (!signals.length) {
-    box.innerHTML = '<div class="sub-muted" style="text-align:center; padding:14px 0;">今日暂无明显急拉 / 急跌 / 高位滞涨信号</div>';
-    return;
-  }
+  if (!signals.length) { box.innerHTML = '<div class="sub-muted" style="text-align:center; padding:14px 0;">今日暂无高信号异动</div>'; return; }
   box.innerHTML = signals.map(s => `
     <div class="alert-item type-${s.type}" onclick="focusOnCode('${s.code}', true)">
       <div style="display:flex; justify-content:space-between; font-weight:700; font-size:12px;">
@@ -1384,18 +1736,15 @@ function renderAlerts(signals) {
       </div>
       <div style="margin-top:2px; font-weight:600; color:#fff; font-size:12px;">${s.action}</div>
       <div class="sub-muted" style="margin-top:1px;">价 ${s.price} · ${s.reason}</div>
-    </div>
-  `).join("");
+    </div>`).join("");
 }
 
 function renderOrderBook(etfs) {
-  const t = etfs.find(e => e.code === focusCode) || etfs[0];
-  if (!t) return;
+  const t = etfs.find(e => e.code === focusCode) || etfs[0]; if (!t) return;
   document.getElementById("ob-name-mini").textContent = t.name.slice(0, 5);
   document.getElementById("ob-title").textContent = `五档盘口 · ${t.name}(${t.code})`;
   const ie = document.getElementById("ob-imb");
-  ie.textContent = `委比 ${t.imbalance > 0 ? "+" : ""}${t.imbalance}%`;
-  ie.className = clsNum(t.imbalance);
+  ie.textContent = `委比 ${t.imbalance > 0 ? "+" : ""}${t.imbalance}%`; ie.className = clsNum(t.imbalance);
   const asks = (t.asks || []).slice().reverse(), bids = t.bids || [];
   const maxV = Math.max(1, ...asks.map(x => x.vol), ...bids.map(x => x.vol));
   const row = (lb, it, isAsk) => `
@@ -1406,14 +1755,12 @@ function renderOrderBook(etfs) {
       <span style="text-align:right;">${it.vol.toLocaleString()}</span>
     </div>`;
   document.getElementById("ob-content").innerHTML =
-    asks.map((x, i) => row(`卖${asks.length - i}`, x, true)).join("") +
-    '<div class="ob-sep"></div>' +
+    asks.map((x, i) => row(`卖${asks.length - i}`, x, true)).join("") + '<div class="ob-sep"></div>' +
     bids.map((x, i) => row(`买${i + 1}`, x, false)).join("");
 }
 
 function showToast(s) {
-  const st = document.getElementById("toast-stack");
-  const d = document.createElement("div");
+  const st = document.getElementById("toast-stack"), d = document.createElement("div");
   d.className = `toast type-${s.type}`;
   d.innerHTML = `
     <div style="display:flex; justify-content:space-between; font-weight:700; font-size:12px;">
@@ -1422,24 +1769,17 @@ function showToast(s) {
     <div style="font-weight:600; color:#fff; margin-top:2px;">${s.action}</div>
     <div class="sub-muted" style="margin-top:1px;">${s.reason}</div>`;
   d.onclick = () => { focusOnCode(s.code, true); d.remove(); };
-  st.prepend(d);
-  setTimeout(() => d.remove(), 7500);
+  st.prepend(d); setTimeout(() => d.remove(), 7500);
 }
 
 // ============================================================
-// 6. 页面 2：国家队持仓水位（纯本机直连 + 本地 SQLite 永久留存）
+// 6. 页面 2：国家队持仓水位（纯本机免 Key 直连 + 本地 SQLite 留存）
 // ============================================================
 let ntStore = dbLoadJson("nt_store_v1", { indices: {}, klines: {}, shares: {}, shareSource: {} });
-let ntRange = "2y";
-let ntFocus = "ALL";
-let ntLeft = "water";
-let ntScale = "pct";
-let ntLiveQuotes = null;
-let ntSyncing = false;
-let ntLiveTimer = null;
+let ntRange = "2y", ntFocus = "ALL", ntLeft = "water", ntScale = "pct";
+let ntLiveQuotes = null, ntSyncing = false, ntLiveTimer = null;
 
 function saveNtStore() { dbSaveJson("nt_store_v1", ntStore); }
-
 function getExpectedLastDate() {
   const d = getBeijingNow();
   if (d.getDay() === 0) d.setDate(d.getDate() - 2);
@@ -1452,77 +1792,44 @@ function getExpectedLastDate() {
 }
 
 async function syncNationalTeamAuto() {
-  if (ntSyncing) return;
-  ntSyncing = true;
+  if (ntSyncing) return; ntSyncing = true;
   const pill = document.getElementById("nt-sync-pill");
   const setSt = (msg, cls = "pill warn") => { pill.textContent = msg; pill.className = cls; };
-
   try {
-    const expDate = getExpectedLastDate();
-    const nowBj = getBeijingNow();
+    const expDate = getExpectedLastDate(), nowBj = getBeijingNow();
     const endCompact = fmtDateISO(nowBj).replace(/-/g, "");
-    const startDt = new Date(nowBj.getTime() - 740 * 86400000);
-    const startCompact = fmtDateISO(startDt).replace(/-/g, "");
+    const startCompact = fmtDateISO(new Date(nowBj.getTime() - 740 * 86400000)).replace(/-/g, "");
 
     setSt("同步三大指数...");
     for (const idx of NT_INDICES) {
-      const cur = ntStore.indices[idx.symbol] || {};
-      const dates = Object.keys(cur).sort();
+      const cur = ntStore.indices[idx.symbol] || {}, dates = Object.keys(cur).sort();
       if (dates.length >= 300 && dates[dates.length - 1] >= expDate) continue;
       try {
-        const txt = await nativeHttpGet(
-          `https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${idx.symbol}&scale=240&ma=no&datalen=750`,
-          "https://finance.sina.com.cn/", "UTF-8", 8000
-        );
+        const txt = await nativeHttpGet(`https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${idx.symbol}&scale=240&ma=no&datalen=750`, "https://finance.sina.com.cn/", "UTF-8", 8000);
         const arr = extractJson(txt);
-        if (Array.isArray(arr)) {
-          for (const it of arr) {
-            const d = String(it.day || "").slice(0, 10), c = fNum(it.close);
-            if (d.length === 10 && c > 0) cur[d] = c;
-          }
-          ntStore.indices[idx.symbol] = cur;
-        }
+        if (Array.isArray(arr)) { for (const it of arr) { const d = String(it.day || "").slice(0, 10), c = fNum(it.close); if (d.length === 10 && c > 0) cur[d] = c; } ntStore.indices[idx.symbol] = cur; }
       } catch (e) {}
     }
-    saveNtStore();
-    if (activeTab === "nt") renderNtCharts();
+    saveNtStore(); if (activeTab === "nt") renderNtCharts();
 
     setSt("同步ETF日线...");
     for (const meta of NT_ETF_POOL) {
-      const cur = ntStore.klines[meta.code] || {};
-      const dates = Object.keys(cur).sort();
+      const cur = ntStore.klines[meta.code] || {}, dates = Object.keys(cur).sort();
       if (dates.length >= 300 && dates[dates.length - 1] >= expDate) continue;
       const reqStart = dates.length >= 300 ? dates[dates.length - 1].replace(/-/g, "") : startCompact;
       let ok = false;
       try {
         const secid = `${meta.market === "sh" ? "1" : "0"}.${meta.code}`;
-        const txt = await nativeHttpGet(
-          `https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58&klt=101&fqt=0&beg=${reqStart}&end=${endCompact}`,
-          "https://quote.eastmoney.com/", "UTF-8", 7000
-        );
-        const j = JSON.parse(txt);
-        const ks = (j.data && j.data.klines) || [];
-        for (const l of ks) {
-          const p = String(l).split(",");
-          if (p.length >= 7 && fNum(p[2]) > 0) {
-            cur[p[0].slice(0, 10)] = [fNum(p[2]), Number((fNum(p[6]) / 1e8).toFixed(4))];
-          }
-        }
+        const txt = await nativeHttpGet(`https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=${secid}&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58&klt=101&fqt=0&beg=${reqStart}&end=${endCompact}`, "https://quote.eastmoney.com/", "UTF-8", 7000);
+        const ks = (JSON.parse(txt).data && JSON.parse(txt).data.klines) || [];
+        for (const l of ks) { const p = String(l).split(","); if (p.length >= 7 && fNum(p[2]) > 0) cur[p[0].slice(0, 10)] = [fNum(p[2]), Number((fNum(p[6]) / 1e8).toFixed(4))]; }
         if (ks.length) ok = true;
       } catch (e) {}
       if (!ok) {
         try {
-          const txt = await nativeHttpGet(
-            `https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${meta.market}${meta.code}&scale=240&ma=no&datalen=750`,
-            "https://finance.sina.com.cn/", "UTF-8", 7000
-          );
+          const txt = await nativeHttpGet(`https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${meta.market}${meta.code}&scale=240&ma=no&datalen=750`, "https://finance.sina.com.cn/", "UTF-8", 7000);
           const arr = extractJson(txt);
-          if (Array.isArray(arr)) {
-            for (const it of arr) {
-              const d = String(it.day || "").slice(0, 10), c = fNum(it.close);
-              if (d.length === 10 && c > 0) cur[d] = [c, (cur[d] && cur[d][1]) || 0];
-            }
-          }
+          if (Array.isArray(arr)) { for (const it of arr) { const d = String(it.day || "").slice(0, 10), c = fNum(it.close); if (d.length === 10 && c > 0) cur[d] = [c, (cur[d] && cur[d][1]) || 0]; } }
         } catch (e) {}
       }
       ntStore.klines[meta.code] = cur;
@@ -1532,109 +1839,65 @@ async function syncNationalTeamAuto() {
     setSt("同步官方份额锚点...");
     for (const meta of NT_ETF_POOL) {
       const srcs = ntStore.shareSource[meta.code] || {};
-      const qCnt = Object.values(srcs).filter(s => s === "em_q").length;
-      if (qCnt >= 6) continue;
+      if (Object.values(srcs).filter(s => s === "em_q").length >= 6) continue;
       try {
-        const txt = await nativeHttpGet(
-          `https://fundf10.eastmoney.com/FundArchivesDatas.aspx?type=gmbd&code=${meta.code}`,
-          `https://fundf10.eastmoney.com/gmbd_${meta.code}.html`, "UTF-8", 7000
-        );
+        const txt = await nativeHttpGet(`https://fundf10.eastmoney.com/FundArchivesDatas.aspx?type=gmbd&code=${meta.code}`, `https://fundf10.eastmoney.com/gmbd_${meta.code}.html`, "UTF-8", 7000);
         const shMap = ntStore.shares[meta.code] || {};
-        const trMatches = txt.match(/<tr[\s\S]*?<\/tr>/gi) || [];
-        for (const tr of trMatches) {
+        for (const tr of (txt.match(/<tr[\s\S]*?<\/tr>/gi) || [])) {
           const tds = (tr.match(/<td[\s\S]*?<\/td>/gi) || []).map(x => x.replace(/<[^>]+>/g, "").trim());
           if (tds.length >= 4 && /^\d{4}-\d{2}-\d{2}$/.test(tds[0])) {
             const val = normalizeSharesYi(fNum(tds[3]), "亿份");
-            if (val > 0 && srcs[tds[0]] !== "sse_daily" && srcs[tds[0]] !== "szse_snap") {
-              shMap[tds[0]] = val;
-              srcs[tds[0]] = "em_q";
-            }
+            if (val > 0 && srcs[tds[0]] !== "sse_daily" && srcs[tds[0]] !== "szse_snap") { shMap[tds[0]] = val; srcs[tds[0]] = "em_q"; }
           }
         }
-        ntStore.shares[meta.code] = shMap;
-        ntStore.shareSource[meta.code] = srcs;
+        ntStore.shares[meta.code] = shMap; ntStore.shareSource[meta.code] = srcs;
       } catch (e) {}
     }
-    saveNtStore();
-    if (activeTab === "nt") renderNtCharts();
+    saveNtStore(); if (activeTab === "nt") renderNtCharts();
 
     const refDates = Object.keys(ntStore.indices.sh000300 || {}).sort();
     const sseCodes = new Set(NT_ETF_POOL.filter(x => x.market === "sh").map(x => x.code));
     const recentDates = refDates.slice(-25).filter(d => !(d === fmtDateISO(nowBj) && nowBj.getHours() < 19));
-    const missingSse = recentDates.filter(d => {
-      for (const c of sseCodes) {
-        if (!ntStore.shareSource[c] || ntStore.shareSource[c][d] !== "sse_daily") return true;
-      }
-      return false;
-    });
+    const missingSse = recentDates.filter(d => { for (const c of sseCodes) if (!ntStore.shareSource[c] || ntStore.shareSource[c][d] !== "sse_daily") return true; return false; });
     if (missingSse.length) {
       setSt(`留存上交所份额(${missingSse.length}日)...`);
       for (const d of missingSse) {
         try {
-          const txt = await nativeHttpGet(
-            `https://query.sse.com.cn/commonQuery.do?isPagination=false&sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&STAT_DATE=${d}`,
-            "https://www.sse.com.cn/", "UTF-8", 6000
-          );
-          const j = extractJson(txt);
-          const rows = j.result || [];
-          for (const r of rows) {
-            const c = String(r.SEC_CODE || "").padStart(6, "0");
-            if (!sseCodes.has(c)) continue;
+          const txt = await nativeHttpGet(`https://query.sse.com.cn/commonQuery.do?isPagination=false&sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&STAT_DATE=${d}`, "https://www.sse.com.cn/", "UTF-8", 6000);
+          for (const r of (extractJson(txt).result || [])) {
+            const c = String(r.SEC_CODE || "").padStart(6, "0"); if (!sseCodes.has(c)) continue;
             const val = normalizeSharesYi(fNum(r.TOT_VOL), "万份");
-            if (val > 0) {
-              ntStore.shares[c] = ntStore.shares[c] || {};
-              ntStore.shareSource[c] = ntStore.shareSource[c] || {};
-              ntStore.shares[c][d] = val;
-              ntStore.shareSource[c][d] = "sse_daily";
-            }
+            if (val > 0) { ntStore.shares[c] = ntStore.shares[c] || {}; ntStore.shareSource[c] = ntStore.shareSource[c] || {}; ntStore.shares[c][d] = val; ntStore.shareSource[c][d] = "sse_daily"; }
           }
         } catch (e) {}
       }
       saveNtStore();
     }
 
-    const szEtfs = NT_ETF_POOL.filter(x => x.market === "sz");
-    for (const meta of szEtfs) {
-      const shMap = ntStore.shares[meta.code] || {};
-      const srcs = ntStore.shareSource[meta.code] || {};
+    for (const meta of NT_ETF_POOL.filter(x => x.market === "sz")) {
+      const shMap = ntStore.shares[meta.code] || {}, srcs = ntStore.shareSource[meta.code] || {};
       if (srcs[expDate] === "szse_snap") continue;
       try {
-        const txt = await nativeHttpGet(
-          `https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=1945&TABKEY=tab1&txtDMorJC=${meta.code}`,
-          "https://www.szse.cn/market/fund/list/etfList/index.html", "UTF-8", 6000
-        );
-        const blocks = extractJson(txt);
-        const blk = Array.isArray(blocks) ? blocks[0] : blocks;
+        const txt = await nativeHttpGet(`https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=1945&TABKEY=tab1&txtDMorJC=${meta.code}`, "https://www.szse.cn/market/fund/list/etfList/index.html", "UTF-8", 6000);
+        const blocks = extractJson(txt), blk = Array.isArray(blocks) ? blocks[0] : blocks;
         const metaCols = (blk && blk.metadata && blk.metadata.cols) || {};
-        const subname = String((blk && blk.metadata && blk.metadata.subname) || "");
-        const dm = subname.match(/\d{4}-\d{2}-\d{2}/);
+        const dm = String((blk && blk.metadata && blk.metadata.subname) || "").match(/\d{4}-\d{2}-\d{2}/);
         const snapDate = dm ? dm[0] : expDate;
         const codeKey = Object.keys(metaCols).find(k => String(metaCols[k]).includes("代码"));
         const shareKey = Object.keys(metaCols).find(k => String(metaCols[k]).includes("份额") || String(metaCols[k]).includes("规模"));
-        const unitHint = shareKey ? String(metaCols[shareKey]) : "份";
         for (const row of (blk && blk.data) || []) {
-          const rc = String(row[codeKey] || "").replace(/<[^>]+>/g, "").trim().padStart(6, "0");
-          if (rc !== meta.code) continue;
-          const val = normalizeSharesYi(fNum(row[shareKey]), unitHint, "份");
-          if (val > 0) {
-            shMap[snapDate] = val;
-            srcs[snapDate] = "szse_snap";
-          }
+          if (String(row[codeKey] || "").replace(/<[^>]+>/g, "").trim().padStart(6, "0") !== meta.code) continue;
+          const val = normalizeSharesYi(fNum(row[shareKey]), shareKey ? String(metaCols[shareKey]) : "份", "份");
+          if (val > 0) { shMap[snapDate] = val; srcs[snapDate] = "szse_snap"; }
         }
-        ntStore.shares[meta.code] = shMap;
-        ntStore.shareSource[meta.code] = srcs;
+        ntStore.shares[meta.code] = shMap; ntStore.shareSource[meta.code] = srcs;
       } catch (e) {}
     }
     saveNtStore();
-
-    const totalDays = Object.keys(ntStore.indices.sh000300 || {}).length;
-    setSt(`本地已留存 ${totalDays}日`, "pill live");
+    setSt(`本地已留存 ${Object.keys(ntStore.indices.sh000300 || {}).length}日`, "pill live");
     if (activeTab === "nt") { renderNtCharts(); renderNtLive(); }
-  } catch (e) {
-    setSt("同步稍后重试", "pill warn");
-  } finally {
-    ntSyncing = false;
-  }
+  } catch (e) { setSt("同步稍后重试", "pill warn"); }
+  finally { ntSyncing = false; }
 }
 
 async function pollNtIntraday() {
@@ -1648,8 +1911,7 @@ async function pollNtIntraday() {
 }
 
 function getTradingProgress() {
-  const d = getBeijingNow();
-  const wd = d.getDay();
+  const d = getBeijingNow(), wd = d.getDay();
   if (wd === 0 || wd === 6) return { p: 1, trading: false };
   const mins = d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
   if (mins >= 570 && mins <= 690) return { p: Math.max((mins - 570) / 240, 10 / 240), trading: true };
@@ -1662,163 +1924,98 @@ function renderNtLive() {
   if (!ntLiveQuotes) return;
   const { p, trading } = getTradingProgress();
   let sumLive = 0, sumProj = 0, sumAvg20 = 0, surgeCnt = 0;
-
-  const idxHtml = NT_INDICES.map(i => {
+  document.getElementById("nt-kpi-indices").innerHTML = NT_INDICES.map(i => {
     const q = ntLiveQuotes[i.symbol];
-    if (!q) return `<div>${i.name} --</div>`;
-    return `<div><span class="sub-muted">${i.name}</span> ${q.price.toFixed(1)} <span class="${clsNum(q.pct_chg)}">${fmtPct(q.pct_chg)}</span></div>`;
+    return q ? `<div><span class="sub-muted">${i.name}</span> ${q.price.toFixed(1)} <span class="${clsNum(q.pct_chg)}">${fmtPct(q.pct_chg)}</span></div>` : `<div>${i.name} --</div>`;
   }).join("");
-  document.getElementById("nt-kpi-indices").innerHTML = idxHtml;
 
-  const rowsHtml = NT_ETF_POOL.map(meta => {
+  document.getElementById("nt-list").innerHTML = NT_ETF_POOL.map(meta => {
     const q = ntLiveQuotes[`${meta.market}${meta.code}`] || { price: 0, pct_chg: 0, amount_yi: 0 };
     const kObj = ntStore.klines[meta.code] || {};
     const amts = Object.keys(kObj).sort().slice(-20).map(d => kObj[d][1]).filter(x => x > 0);
     const avg20 = amts.length ? amts.reduce((a, b) => a + b, 0) / amts.length : 0;
-    const proj = p > 0 ? q.amount_yi / p : q.amount_yi;
-    const ratio = avg20 > 0 ? proj / avg20 : 1;
-    const isSurge = ratio >= 1.8;
-    if (isSurge) surgeCnt++;
-    sumLive += q.amount_yi; sumProj += proj; sumAvg20 += avg20;
-
-    const shObj = ntStore.shares[meta.code] || {};
-    const shDates = Object.keys(shObj).sort();
+    const proj = p > 0 ? q.amount_yi / p : q.amount_yi, ratio = avg20 > 0 ? proj / avg20 : 1, isSurge = ratio >= 1.8;
+    if (isSurge) surgeCnt++; sumLive += q.amount_yi; sumProj += proj; sumAvg20 += avg20;
+    const shObj = ntStore.shares[meta.code] || {}, shDates = Object.keys(shObj).sort();
     const lastSh = shDates.length ? shObj[shDates[shDates.length - 1]] : null;
     const srcs = ntStore.shareSource[meta.code] || {};
     const dCnt = Object.values(srcs).filter(s => s === "sse_daily" || s === "szse_snap").length;
     const qCnt = Object.values(srcs).filter(s => s === "em_q").length;
     const dqLabel = dCnt >= 15 ? `日频${dCnt}日+季报` : (qCnt ? `季报${qCnt}期+快照${dCnt}` : "同步中");
-    const dqCls = dCnt >= 15 ? "COMPLETE" : "SNAPSHOT_ONLY";
-
     return `
       <div class="nt-row ${ntFocus === meta.code ? 'selected' : ''} ${isSurge ? 'surge' : ''}" onclick="selectNtFocus('${meta.code}')">
-        <div class="nt-r-top">
-          <span>${meta.name} <span class="sub-muted">${meta.code}</span></span>
-          <span class="${clsNum(q.pct_chg)}">${q.price ? q.price.toFixed(3) : "--"} (${fmtPct(q.pct_chg)})</span>
-        </div>
-        <div class="nt-r-mid">
-          <span>额 ${q.amount_yi.toFixed(1)}亿 · 折算 <b class="${isSurge ? 'up' : ''}">${ratio.toFixed(2)}x</b></span>
-          <span>份额 ${lastSh ? lastSh.toFixed(1) + "亿" : "--"}</span>
-          <span class="dq-tag ${dqCls}">${dqLabel}</span>
-        </div>
+        <div class="nt-r-top"><span>${meta.name} <span class="sub-muted">${meta.code}</span></span><span class="${clsNum(q.pct_chg)}">${q.price ? q.price.toFixed(3) : "--"} (${fmtPct(q.pct_chg)})</span></div>
+        <div class="nt-r-mid"><span>额 ${q.amount_yi.toFixed(1)}亿 · 折算 <b class="${isSurge ? 'up' : ''}">${ratio.toFixed(2)}x</b></span><span>份额 ${lastSh ? lastSh.toFixed(1) + "亿" : "--"}</span><span class="dq-tag ${dCnt >= 15 ? 'COMPLETE' : 'SNAPSHOT_ONLY'}">${dqLabel}</span></div>
       </div>`;
   }).join("");
-  document.getElementById("nt-list").innerHTML = rowsHtml;
 
   const aggR = sumAvg20 > 0 ? sumProj / sumAvg20 : 1;
   document.getElementById("nt-kpi-amt").textContent = `${sumLive.toFixed(1)} 亿`;
   document.getElementById("nt-kpi-surge").innerHTML = `折算 <b class="${aggR >= 1.8 ? 'up' : ''}">${aggR.toFixed(2)}x</b> · 异动 ${surgeCnt}/9`;
-
   const ban = document.getElementById("nt-alert-banner");
   const lvl = (surgeCnt >= 5 && aggR >= 2.0) ? "HIGH_SURGE" : (surgeCnt >= 3 || aggR >= 1.5) ? "WATCH" : "NORMAL";
   ban.dataset.level = lvl;
   document.getElementById("nt-alert-text").innerHTML =
     `<b>[${trading ? "盘中实时" : "非交易时段"} · ${(p * 100).toFixed(0)}%]</b> ` +
-    (lvl === "HIGH_SURGE" ? `检测到 ${surgeCnt}/9 只核心宽基大幅放量(${aggR.toFixed(2)}x)，高度疑似护盘脉冲`
-      : lvl === "WATCH" ? `${surgeCnt}/9 只宽基放量异动(${aggR.toFixed(2)}x)，重点关注承接`
-      : `9只核心宽基整体量能平稳（折算 ${aggR.toFixed(2)}x）`);
+    (lvl === "HIGH_SURGE" ? `检测到 ${surgeCnt}/9 只核心宽基大幅放量(${aggR.toFixed(2)}x)` : lvl === "WATCH" ? `${surgeCnt}/9 只宽基放量异动(${aggR.toFixed(2)}x)` : `9只核心宽基整体量能平稳（折算 ${aggR.toFixed(2)}x）`);
   document.getElementById("nt-alert-meta").textContent = `更新时间 ${fmtHHMMSS(getBeijingNow())} · 手机本地留存`;
 }
 
 function renderNtCharts() {
-  const daysMap = { "6m": 185, "1y": 366, "2y": 732, "all": 3650 };
-  const lookback = daysMap[ntRange] || 732;
+  const lookback = { "6m": 185, "1y": 366, "2y": 732, "all": 3650 }[ntRange] || 732;
   const cutoffIso = fmtDateISO(new Date(getBeijingNow().getTime() - lookback * 86400000));
-
-  const idxRef = ntStore.indices.sh000300 || {};
-  const allDates = Object.keys(idxRef).filter(d => d >= cutoffIso).sort();
+  const allDates = Object.keys(ntStore.indices.sh000300 || {}).filter(d => d >= cutoffIso).sort();
   if (!allDates.length) return;
-
   const codes = ntFocus === "ALL" ? NT_ETF_POOL.map(x => x.code) : [ntFocus];
   document.getElementById("nt-kpi-focus").textContent = ntFocus === "ALL" ? "9只综合" : (NT_ETF_MAP[ntFocus]?.name || ntFocus);
 
-  const perCodeShares = {};
-  const perCodeFlow = {};
+  const perCodeShares = {}, perCodeFlow = {};
   for (const c of codes) {
-    const rawSh = ntStore.shares[c] || {};
-    const srcs = ntStore.shareSource[c] || {};
-    const kMap = ntStore.klines[c] || {};
-    const shDatesAll = Object.keys(rawSh).sort();
+    const rawSh = ntStore.shares[c] || {}, srcs = ntStore.shareSource[c] || {}, kMap = ntStore.klines[c] || {};
     let lastVal = null, lastDate = null, lastSrc = null, lastPx = 0;
-
-    for (const sd of shDatesAll) {
-      if (sd < allDates[0]) { lastVal = rawSh[sd]; lastDate = sd; lastSrc = srcs[sd]; }
-    }
+    for (const sd of Object.keys(rawSh).sort()) if (sd < allDates[0]) { lastVal = rawSh[sd]; lastDate = sd; lastSrc = srcs[sd]; }
     const sArr = [], fArr = [];
     for (const d of allDates) {
       if (kMap[d] && kMap[d][0] > 0) lastPx = kMap[d][0];
       let flow = 0;
       if (rawSh[d] !== undefined) {
         const curSrc = srcs[d];
-        if (lastVal !== null && lastDate) {
-          const gapDays = (new Date(d) - new Date(lastDate)) / 86400000;
-          if (gapDays <= 16 && curSrc !== "em_q" && lastSrc !== "em_q") {
-            flow = (rawSh[d] - lastVal) * lastPx;
-          }
+        if (lastVal !== null && lastDate && ((new Date(d) - new Date(lastDate)) / 86400000) <= 16 && curSrc !== "em_q" && lastSrc !== "em_q") {
+          flow = (rawSh[d] - lastVal) * lastPx;
         }
         lastVal = rawSh[d]; lastDate = d; lastSrc = curSrc;
       }
-      sArr.push(lastVal);
-      fArr.push(Number(flow.toFixed(2)));
+      sArr.push(lastVal); fArr.push(Number(flow.toFixed(2)));
     }
-    perCodeShares[c] = sArr;
-    perCodeFlow[c] = fArr;
+    perCodeShares[c] = sArr; perCodeFlow[c] = fArr;
   }
 
-  const totalShares = allDates.map((_, i) => {
-    let s = 0, valid = 0;
-    for (const c of codes) { if (perCodeShares[c][i] !== null) { s += perCodeShares[c][i]; valid++; } }
-    return valid > 0 ? Number(s.toFixed(2)) : null;
-  });
+  const totalShares = allDates.map((_, i) => { let s = 0, v = 0; for (const c of codes) if (perCodeShares[c][i] !== null) { s += perCodeShares[c][i]; v++; } return v > 0 ? Number(s.toFixed(2)) : null; });
   const netFlow = allDates.map((_, i) => Number(codes.reduce((a, c) => a + (perCodeFlow[c][i] || 0), 0).toFixed(2)));
   const anchorSum = codes.reduce((a, c) => a + (NT_ETF_MAP[c]?.anchor || 100), 0);
-  const mult = ntFocus === "ALL" ? 1.28 : 1.25;
-  const waterLevel = totalShares.map(s => s !== null ? Number(Math.min(100, Math.max(0, (s / (anchorSum * mult)) * 100)).toFixed(2)) : null);
+  const waterLevel = totalShares.map(s => s !== null ? Number(Math.min(100, Math.max(0, (s / (anchorSum * (ntFocus === "ALL" ? 1.28 : 1.25))) * 100)).toFixed(2)) : null);
 
-  const lastIdx = allDates.length - 1;
-  const lastWl = waterLevel[lastIdx], lastSh = totalShares[lastIdx], lastFl = netFlow[lastIdx];
+  const lastIdx = allDates.length - 1, lastWl = waterLevel[lastIdx], lastSh = totalShares[lastIdx], lastFl = netFlow[lastIdx];
   const wlEl = document.getElementById("nt-kpi-water");
   wlEl.textContent = lastWl !== null ? `${lastWl.toFixed(1)}%` : "--%";
   wlEl.className = `kpi-val ${lastWl >= 70 ? "up" : lastWl <= 25 ? "down" : ""}`;
   document.getElementById("nt-kpi-shares").textContent = lastSh !== null ? `${lastSh.toFixed(0)} 亿份` : "--";
   document.getElementById("nt-kpi-flow").innerHTML = `净申赎 <b class="${clsNum(lastFl)}">${lastFl >= 0 ? "+" : ""}${lastFl.toFixed(1)}亿</b>`;
 
-  document.getElementById("nt-caption").textContent =
-    ntFocus === "ALL"
-      ? `已合并官方季报锚点 + 近25日上交所日频 + 每日留存快照（跨季自动屏蔽假净申赎）`
-      : `${NT_ETF_MAP[ntFocus]?.name}：已融合官方季报阶梯与本地日频留存，缺失期不补零`;
-
-  const isWater = ntLeft === "water";
-  const leftData = isWater ? waterLevel : totalShares;
+  const isWater = ntLeft === "water", leftData = isWater ? waterLevel : totalShares;
   const series = [{
-    name: isWater ? "推算水位(%)" : "总份额(亿份)",
-    type: "line", yAxisIndex: 0, smooth: 0.2, showSymbol: false, connectNulls: false,
-    lineStyle: { width: 2.3, color: "#f87171" },
-    areaStyle: { color: "rgba(248,113,113,0.16)" },
-    data: leftData,
-    markLine: isWater ? {
-      silent: true, symbol: "none", lineStyle: { type: "dashed", width: 1 },
-      data: [
-        { yAxis: 70, lineStyle: { color: "#ef4444" }, label: { position: "insideEndTop", formatter: "70%", color: "#fca5a5", fontSize: 10 } },
-        { yAxis: 25, lineStyle: { color: "#10b981" }, label: { position: "insideEndTop", formatter: "25%", color: "#6ee7b7", fontSize: 10 } }
-      ]
-    } : undefined
+    name: isWater ? "推算水位(%)" : "总份额(亿份)", type: "line", yAxisIndex: 0, smooth: 0.2, showSymbol: false, connectNulls: false,
+    lineStyle: { width: 2.3, color: "#f87171" }, areaStyle: { color: "rgba(248,113,113,0.16)" }, data: leftData,
+    markLine: isWater ? { silent: true, symbol: "none", lineStyle: { type: "dashed", width: 1 }, data: [{ yAxis: 70, lineStyle: { color: "#ef4444" }, label: { position: "insideEndTop", formatter: "70%", color: "#fca5a5", fontSize: 10 } }, { yAxis: 25, lineStyle: { color: "#10b981" }, label: { position: "insideEndTop", formatter: "25%", color: "#6ee7b7", fontSize: 10 } }] } : undefined
   }];
-
   const chkIds = { sh000300: "nt-chk-hs300", sz399006: "nt-chk-cyb", sh000688: "nt-chk-kc50" };
   for (const idx of NT_INDICES) {
     if (!document.getElementById(chkIds[idx.symbol]).checked) continue;
-    const rawMap = ntStore.indices[idx.symbol] || {};
-    let lv = null;
+    const rawMap = ntStore.indices[idx.symbol] || {}; let lv = null;
     const rawArr = allDates.map(d => { if (rawMap[d] > 0) lv = rawMap[d]; return lv; });
     const base = rawArr.find(v => v !== null && v > 0) || 1;
-    const plotArr = ntScale === "pct" ? rawArr.map(v => v !== null ? Number((((v - base) / base) * 100).toFixed(2)) : null) : rawArr;
-    series.push({
-      name: idx.name, type: "line", yAxisIndex: 1, smooth: 0.15, showSymbol: false, connectNulls: true,
-      lineStyle: { width: 1.6, color: idx.color }, itemStyle: { color: idx.color }, data: plotArr
-    });
+    series.push({ name: idx.name, type: "line", yAxisIndex: 1, smooth: 0.15, showSymbol: false, connectNulls: true, lineStyle: { width: 1.6, color: idx.color }, itemStyle: { color: idx.color }, data: ntScale === "pct" ? rawArr.map(v => v !== null ? Number((((v - base) / base) * 100).toFixed(2)) : null) : rawArr });
   }
-
   ntMainChart.setOption({
     backgroundColor: "transparent", animation: false,
     tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
@@ -1831,7 +2028,6 @@ function renderNtCharts() {
     ],
     series
   }, true);
-
   ntFlowChart.setOption({
     backgroundColor: "transparent", animation: false,
     tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
@@ -1840,19 +2036,33 @@ function renderNtCharts() {
     yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b" } } },
     series: [{ name: "日净申赎(亿)", type: "bar", data: netFlow.map(v => ({ value: v, itemStyle: { color: v >= 0 ? "#ef4444" : "#10b981" } })) }]
   }, true);
-
-  const sigs = [];
-  allDates.forEach((d, i) => {
-    if (Math.abs(netFlow[i]) >= 25) sigs.push({ date: d, flow: netFlow[i] });
-  });
-  document.getElementById("nt-sig-strip").innerHTML = sigs.slice(-12).reverse().map(s =>
-    `<div class="sig-chip ${s.flow < 0 ? 'outflow' : ''}"><b>${s.date}</b> <span class="${clsNum(s.flow)}">${s.flow >= 0 ? "托举+" : "赎回"}${s.flow.toFixed(1)}亿</span></div>`
-  ).join("");
+  const sigs = []; allDates.forEach((d, i) => { if (Math.abs(netFlow[i]) >= 25) sigs.push({ date: d, flow: netFlow[i] }); });
+  document.getElementById("nt-sig-strip").innerHTML = sigs.slice(-12).reverse().map(s => `<div class="sig-chip ${s.flow < 0 ? 'outflow' : ''}"><b>${s.date}</b> <span class="${clsNum(s.flow)}">${s.flow >= 0 ? "托举+" : "赎回"}${s.flow.toFixed(1)}亿</span></div>`).join("");
 }
 
 // ============================================================
 // 7. 交互控制与启动入口
 // ============================================================
+function syncTimeframeUI() {
+  ["1m", "5m", "day", "week", "month"].forEach(k => document.getElementById(`tf-${k}`).classList.toggle("active", timeframe === k));
+  document.querySelectorAll(".tf-tag").forEach(el => { el.textContent = TF_NAMES[timeframe] || timeframe; });
+  const isK = isKlineTf();
+  document.getElementById("btn-mode-multi").classList.toggle("active", !isK && chartMode === "multi");
+  document.getElementById("btn-mode-single").classList.toggle("active", !isK && chartMode === "single");
+  document.getElementById("ind-pill-vwapdev").style.display = isK ? "none" : "inline-flex";
+  renderMaBar();
+  syncIndUI();
+}
+function setTimeframe(tf) {
+  timeframe = tf;
+  syncTimeframeUI();
+  refreshRadarView();
+}
+function refreshRadarView() {
+  if (isKlineTf()) renderMobileKline();
+  else if (radarSnapshot) { renderRadarMainChart(radarSnapshot.etfs); renderRadarSubIndicators(radarSnapshot.etfs); }
+}
+
 function switchTab(tab) {
   activeTab = tab;
   document.getElementById("page-radar").classList.toggle("active", tab === "radar");
@@ -1861,8 +2071,7 @@ function switchTab(tab) {
   document.getElementById("nav-nt").classList.toggle("active", tab === "nt");
   document.getElementById("radar-top-actions").style.display = tab === "radar" ? "flex" : "none";
   document.getElementById("nt-top-actions").style.display = tab === "nt" ? "flex" : "none";
-  document.getElementById("top-title").textContent = tab === "radar" ? "⚡ 盘中异动雷达" : "📊 国家队水位";
-
+  document.getElementById("top-title").textContent = tab === "radar" ? "⚡ 异动雷达" : "📊 国家队水位";
   if (tab === "radar") {
     clearTimeout(ntLiveTimer);
     setTimeout(() => { radarMainChart.resize(); Object.values(subCharts).forEach(c => c.resize()); }, 50);
@@ -1870,28 +2079,13 @@ function switchTab(tab) {
   } else {
     clearTimeout(radarTimer);
     setTimeout(() => { ntMainChart.resize(); ntFlowChart.resize(); renderNtCharts(); }, 50);
-    pollNtIntraday();
-    syncNationalTeamAuto();
+    pollNtIntraday(); syncNationalTeamAuto();
   }
 }
 
-function toggleSound() {
-  soundPref.on = !soundPref.on;
-  saveRadarPrefs();
-  syncSoundUI();
-  if (soundPref.on) nativePlayTone(true);
-}
-function toggleSoundScope() {
-  soundPref.scope = soundPref.scope === "surge_only" ? "all" : "surge_only";
-  saveRadarPrefs();
-  syncSoundUI();
-}
-function toggleKeepAwake() {
-  keepAwake = !keepAwake;
-  const b = document.getElementById("btn-wake");
-  b.classList.toggle("on", keepAwake);
-  if (IS_NATIVE) window.NativeBridge.setKeepScreenOn(keepAwake);
-}
+function toggleSound() { soundPref.on = !soundPref.on; saveRadarPrefs(); syncSoundUI(); if (soundPref.on) nativePlayTone(true); }
+function toggleSoundScope() { soundPref.scope = soundPref.scope === "surge_only" ? "all" : "surge_only"; saveRadarPrefs(); syncSoundUI(); }
+function toggleKeepAwake() { keepAwake = !keepAwake; document.getElementById("btn-wake").classList.toggle("on", keepAwake); if (IS_NATIVE) window.NativeBridge.setKeepScreenOn(keepAwake); }
 function toggleCfg() { document.getElementById("cfg-panel").classList.toggle("show"); }
 function applyCfg() {
   radarCfg = {
@@ -1901,22 +2095,16 @@ function applyCfg() {
     vol: fNum(document.getElementById("cfg-vol").value, 1.8),
     cool: Math.max(1, Math.round(fNum(document.getElementById("cfg-cool").value, 8)))
   };
-  saveRadarPrefs();
-  document.getElementById("cfg-panel").classList.remove("show");
-  pollRadarOnce();
+  saveRadarPrefs(); document.getElementById("cfg-panel").classList.remove("show"); pollRadarOnce();
 }
 function testSurgeAlert() {
   const demo = { code: focusCode, name: "机器人ETF易方达", time: fmtHHMM(getBeijingNow()), type: "SURGE_SPIKE", tag: "⚡急拉", pct_chg: 3.15, action: "远离均线急拉冲顶 · 建议反T先减0.5成", reason: "急拉三连升音+语音+震动测试" };
-  showToast(demo);
-  nativeNotify("⚡急拉测试 机器人ETF易方达", demo.action, 260);
-  nativePlayTone(true);
-  setTimeout(() => nativeSpeak(`急拉提醒，${demo.name}，${demo.action}`), 320);
+  showToast(demo); nativeNotify("⚡急拉测试 机器人ETF易方达", demo.action, 260);
+  nativePlayTone(true); setTimeout(() => nativeSpeak(`急拉提醒，${demo.name}，${demo.action}`), 320);
 }
 function setChartMode(m) {
-  chartMode = m;
-  document.getElementById("btn-mode-multi").classList.toggle("active", m === "multi");
-  document.getElementById("btn-mode-single").classList.toggle("active", m === "single");
-  if (radarSnapshot) renderRadarAll();
+  chartMode = m; if (isKlineTf()) timeframe = "1m";
+  syncTimeframeUI(); refreshRadarView();
 }
 function setPollSec(s) {
   pollSec = s;
@@ -1926,30 +2114,27 @@ function setPollSec(s) {
   scheduleRadar();
 }
 function syncIndUI() {
+  const isK = isKlineTf();
   IND_KEYS.forEach(k => {
-    const on = activeIndicators.has(k);
-    document.getElementById(`ind-pill-${k}`).classList.toggle("active", on);
+    const on = activeIndicators.has(k) && !(isK && k === "vwapdev");
+    document.getElementById(`ind-pill-${k}`).classList.toggle("active", activeIndicators.has(k));
     document.getElementById(`pane-${k}`).classList.toggle("show", on);
     if (on && subCharts[k]) subCharts[k].resize();
   });
 }
 function toggleIndicator(k) {
   if (activeIndicators.has(k)) activeIndicators.delete(k); else activeIndicators.add(k);
-  saveRadarPrefs(); syncIndUI();
-  if (radarSnapshot) renderRadarSubIndicators(radarSnapshot.etfs);
+  saveRadarPrefs(); syncIndUI(); refreshRadarView();
 }
 function addCode() {
-  const inp = document.getElementById("inp-code");
-  const raw = inp.value.replace(/\D/g, "").slice(0, 6);
+  const inp = document.getElementById("inp-code"), raw = inp.value.replace(/\D/g, "").slice(0, 6);
   if (raw.length !== 6) return;
   if (!watchlist.includes(raw)) { watchlist.push(raw); overlaySet.add(raw); saveRadarPrefs(); }
   inp.value = ""; pollRadarOnce();
 }
 function removeCode(code, ev) {
-  ev.stopPropagation();
-  if (watchlist.length <= 1) return;
-  watchlist = watchlist.filter(c => c !== code);
-  overlaySet.delete(code);
+  ev.stopPropagation(); if (watchlist.length <= 1) return;
+  watchlist = watchlist.filter(c => c !== code); overlaySet.delete(code);
   if (focusCode === code) focusCode = watchlist[0];
   saveRadarPrefs(); pollRadarOnce();
 }
@@ -1960,8 +2145,9 @@ function toggleOverlay(code, ev) {
 }
 function focusOnCode(code, swSingle) {
   focusCode = code;
-  if (swSingle) setChartMode("single");
-  else if (radarSnapshot) renderRadarAll();
+  if (swSingle) { if (isKlineTf()) timeframe = "1m"; chartMode = "single"; syncTimeframeUI(); }
+  if (radarSnapshot) renderRadarAll();
+  if (isKlineTf()) renderMobileKline();
 }
 function setBottomPanel(p) {
   bottomPanel = p;
@@ -1971,28 +2157,10 @@ function setBottomPanel(p) {
   document.getElementById("panel-ob").style.display = p === "ob" ? "block" : "none";
 }
 
-function setNtRange(r) {
-  ntRange = r;
-  document.querySelectorAll(".nt-range-btn").forEach(b => b.classList.toggle("active", b.dataset.r === r));
-  renderNtCharts();
-}
-function setNtLeft(m) {
-  ntLeft = m;
-  document.getElementById("nt-left-water").classList.toggle("active", m === "water");
-  document.getElementById("nt-left-shares").classList.toggle("active", m === "shares");
-  renderNtCharts();
-}
-function setNtScale(s) {
-  ntScale = s;
-  document.getElementById("nt-scale-pct").classList.toggle("active", s === "pct");
-  document.getElementById("nt-scale-raw").classList.toggle("active", s === "raw");
-  renderNtCharts();
-}
-function selectNtFocus(code) {
-  ntFocus = code;
-  document.getElementById("nt-reset-focus").style.display = code === "ALL" ? "none" : "inline-flex";
-  renderNtCharts(); renderNtLive();
-}
+function setNtRange(r) { ntRange = r; document.querySelectorAll(".nt-range-btn").forEach(b => b.classList.toggle("active", b.dataset.r === r)); renderNtCharts(); }
+function setNtLeft(m) { ntLeft = m; document.getElementById("nt-left-water").classList.toggle("active", m === "water"); document.getElementById("nt-left-shares").classList.toggle("active", m === "shares"); renderNtCharts(); }
+function setNtScale(s) { ntScale = s; document.getElementById("nt-scale-pct").classList.toggle("active", s === "pct"); document.getElementById("nt-scale-raw").classList.toggle("active", s === "raw"); renderNtCharts(); }
+function selectNtFocus(code) { ntFocus = code; document.getElementById("nt-reset-focus").style.display = code === "ALL" ? "none" : "inline-flex"; renderNtCharts(); renderNtLive(); }
 
 window.__startApp = function() {
   document.getElementById("cfg-surge").value = radarCfg.surge;
@@ -2010,7 +2178,8 @@ window.__startApp = function() {
   echarts.connect([ntMainChart, ntFlowChart]);
 
   syncSoundUI();
-  syncIndUI();
+  syncBgKeepUI();
+  syncTimeframeUI();
   pollRadarOnce();
   setTimeout(() => syncNationalTeamAuto(), 2500);
 
