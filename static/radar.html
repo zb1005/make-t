@@ -106,7 +106,7 @@
     .etf-list { display: flex; flex-direction: column; gap: 7px; }
     .etf-card {
       background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px;
-      transition: 0.15s; position: relative;
+      transition: 0.15s; position: relative; cursor: pointer;
     }
     .etf-card:hover { border-color: #3b5377; }
     .etf-card.selected { border-color: var(--blue); box-shadow: inset 0 0 0 1px rgba(56,189,248,0.28); }
@@ -147,10 +147,52 @@
       color: #fcd34d; font-size: 11px;
     }
     .src-warn.show { display: block; }
-    #main-chart { width: 100%; height: 445px; }
-    #vol-chart { width: 100%; height: 125px; margin-top: 6px; display: none; }
+    #main-chart { width: 100%; height: 340px; }
+
+    /* 技术副图选择器 */
+    .ind-bar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+      margin-top: 8px; padding: 7px 10px; border-radius: 8px;
+      background: var(--panel-2); border: 1px solid var(--border);
+    }
+    .ind-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .ind-pill {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+      font-size: 11px; font-weight: 600; cursor: pointer; user-select: none; transition: 0.15s;
+    }
+    .ind-pill:hover { border-color: var(--blue); color: var(--text); }
+    .ind-pill.active { background: rgba(56,189,248,0.18); border-color: var(--blue); color: var(--blue); }
+    .ind-target {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted);
+    }
+    .ind-target select {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 5px; padding: 3px 7px; font-size: 11px; font-weight: 600; outline: none;
+    }
+
+    /* 副图面板容器 */
+    .sub-pane {
+      display: none; margin-top: 6px; padding-top: 4px; border-top: 1px dashed rgba(148,163,184,0.16);
+    }
+    .sub-pane.show { display: block; }
+    .sub-pane-hd {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
+      padding: 0 4px 2px; font-size: 11px; color: var(--muted);
+    }
+    .sub-pane-hd strong { color: var(--text); font-size: 11px; }
+    .sub-badge {
+      padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;
+    }
+    .sub-badge.shrink-red { background: rgba(245,158,11,0.22); color: #fcd34d; }
+    .sub-badge.expand-red { background: rgba(239,68,68,0.20); color: #fca5a5; }
+    .sub-badge.shrink-green { background: rgba(16,185,129,0.22); color: #6ee7b7; }
+    .sub-badge.expand-green { background: rgba(16,185,129,0.12); color: #94a3b8; }
+    .sub-chart { width: 100%; height: 118px; }
+
     .legend-tip {
-      margin-top: 8px; display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted);
+      margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(148,163,184,0.12);
+      display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; color: var(--muted);
     }
 
     /* 右侧警报流 + 五档盘口 */
@@ -244,7 +286,7 @@
     <div class="card">
       <div class="card-hd">
         <h2>自选 ETF 监控池</h2>
-        <span class="sub-muted">勾选同图叠加</span>
+        <span class="sub-muted">点击切换副图/盘口</span>
       </div>
       <div class="add-row">
         <input id="inp-code" type="text" maxlength="6" placeholder="输入6位代码 如 512480" onkeydown="if(event.key==='Enter')addCode()" />
@@ -255,12 +297,12 @@
       </div>
     </div>
 
-    <!-- 中栏：多标的同图走势 + 异动标注 -->
+    <!-- 中栏：多标的同图走势 + 自选成熟技术指标副图 -->
     <div class="card">
       <div class="chart-toolbar">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <button id="btn-mode-multi" class="active" onclick="setChartMode('multi')">多标的同图对比(%)</button>
-          <button id="btn-mode-single" onclick="setChartMode('single')">单标的价格 + VWAP + 量能</button>
+          <button id="btn-mode-single" onclick="setChartMode('single')">单标的价格 + VWAP</button>
           <span id="chart-focus-title" class="sub-muted"></span>
         </div>
         <div class="sub-muted" id="chart-stat-line">仅标注明显风险/机会异动点</div>
@@ -268,13 +310,73 @@
       <div class="src-warn" id="src-warn"></div>
 
       <div id="main-chart"></div>
-      <div id="vol-chart"></div>
+
+      <!-- 副图指标自选栏 -->
+      <div class="ind-bar">
+        <div class="ind-left">
+          <span class="sub-muted" style="margin-right:2px;">副图指标:</span>
+          <span class="ind-pill" id="ind-pill-vol" onclick="toggleIndicator('vol')">成交量 VOL</span>
+          <span class="ind-pill" id="ind-pill-macd" onclick="toggleIndicator('macd')">MACD (12,26,9)</span>
+          <span class="ind-pill" id="ind-pill-rsi" onclick="toggleIndicator('rsi')">RSI (6/12)</span>
+          <span class="ind-pill" id="ind-pill-kdj" onclick="toggleIndicator('kdj')">KDJ (9,3,3)</span>
+          <span class="ind-pill" id="ind-pill-vwapdev" onclick="toggleIndicator('vwapdev')">均线偏离 VWAP%</span>
+        </div>
+        <div class="ind-target">
+          <span>指标标的:</span>
+          <select id="ind-target-sel" onchange="focusOnCode(this.value, false)"></select>
+        </div>
+      </div>
+
+      <!-- 副图 1：成交量 -->
+      <div class="sub-pane" id="pane-vol">
+        <div class="sub-pane-hd">
+          <div><strong>成交量 VOL</strong> <span id="meta-vol">· 15期均量对比</span></div>
+          <span id="badge-vol" class="sub-muted">--</span>
+        </div>
+        <div id="chart-vol" class="sub-chart"></div>
+      </div>
+
+      <!-- 副图 2：MACD -->
+      <div class="sub-pane" id="pane-macd">
+        <div class="sub-pane-hd">
+          <div><strong>MACD (12, 26, 9)</strong> <span id="meta-macd">· 橙色红柱=动能减弱(缩头) / 亮绿柱=下跌减弱(缩脚)</span></div>
+          <span id="badge-macd" class="sub-muted">--</span>
+        </div>
+        <div id="chart-macd" class="sub-chart"></div>
+      </div>
+
+      <!-- 副图 3：RSI -->
+      <div class="sub-pane" id="pane-rsi">
+        <div class="sub-pane-hd">
+          <div><strong>RSI (6 / 12)</strong> <span id="meta-rsi">· 80 超买 / 20 超卖</span></div>
+          <span id="badge-rsi" class="sub-muted">--</span>
+        </div>
+        <div id="chart-rsi" class="sub-chart"></div>
+      </div>
+
+      <!-- 副图 4：KDJ -->
+      <div class="sub-pane" id="pane-kdj">
+        <div class="sub-pane-hd">
+          <div><strong>KDJ (9, 3, 3)</strong> <span id="meta-kdj">· J&gt;85 短期超买 / J&lt;15 超卖</span></div>
+          <span id="badge-kdj" class="sub-muted">--</span>
+        </div>
+        <div id="chart-kdj" class="sub-chart"></div>
+      </div>
+
+      <!-- 副图 5：VWAP 偏离度 -->
+      <div class="sub-pane" id="pane-vwapdev">
+        <div class="sub-pane-hd">
+          <div><strong>分时均价线偏离 VWAP%</strong> <span id="meta-vwapdev">· 虚线 ±0.65% 偏离警示带</span></div>
+          <span id="badge-vwapdev" class="sub-muted">--</span>
+        </div>
+        <div id="chart-vwapdev" class="sub-chart"></div>
+      </div>
 
       <div class="legend-tip">
-        <span><strong style="color:#fca5a5;">⚡急拉</strong>：3m放量快拉（远离均线减0.5成）</span>
-        <span><strong style="color:#6ee7b7;">🔻急跌</strong>：3m放量急杀（无承接禁抄底，有承接试0.5成）</span>
-        <span><strong style="color:#fcd34d;">⚠️高位滞涨</strong>：高位5m+不创新高且放量/卖压重（减0.5成）</span>
-        <span><strong style="color:#ddd6fe;">🛡️破均线</strong>：冲高后砸穿VWAP（防阴跌风险）</span>
+        <span><strong style="color:#fca5a5;">⚡急拉</strong>：3m放量快拉（远离均线+MACD红柱缩头可减0.5成）</span>
+        <span><strong style="color:#6ee7b7;">🔻急跌</strong>：3m放量急杀（无承接禁抄底，绿柱缩脚+托单再试0.5成）</span>
+        <span><strong style="color:#fcd34d;">⚠️高位滞涨</strong>：高位5m+不创新高且放量/卖压重</span>
+        <span><strong style="color:#ddd6fe;">🛡️破均线</strong>：冲高后砸穿VWAP（防弱势阴跌）</span>
       </div>
     </div>
 
@@ -308,10 +410,13 @@
   const COLORS = ["#38bdf8", "#f43f5e", "#f59e0b", "#a78bfa", "#10b981", "#fb923c", "#e879f9", "#2dd4bf"];
   const STORAGE_KEY = "make_t_radar_watchlist_v1";
   const OVERLAY_KEY = "make_t_radar_overlay_v1";
+  const IND_STORAGE_KEY = "make_t_radar_indicators_v1";
   const MAJOR_TICKS = new Set(["09:30", "10:00", "10:30", "11:00", "11:30", "13:30", "14:00", "14:30", "15:00"]);
+  const IND_KEYS = ["vol", "macd", "rsi", "kdj", "vwapdev"];
 
   let watchlist = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || ["159558", "159530", "562500", "588000", "510300"];
   let overlaySet = new Set(JSON.parse(localStorage.getItem(OVERLAY_KEY) || "null") || ["159558", "159530", "562500"]);
+  let activeIndicators = new Set(JSON.parse(localStorage.getItem(IND_STORAGE_KEY) || "null") || ["vol", "macd"]);
   let focusCode = watchlist[0] || "159558";
   let chartMode = "multi"; // multi | single
   let refreshSec = 2;
@@ -324,8 +429,95 @@
   const seenSignalIds = new Set();
 
   const mainChart = echarts.init(document.getElementById("main-chart"));
-  const volChart = echarts.init(document.getElementById("vol-chart"));
-  echarts.connect([mainChart, volChart]);
+  const subCharts = {
+    vol: echarts.init(document.getElementById("chart-vol")),
+    macd: echarts.init(document.getElementById("chart-macd")),
+    rsi: echarts.init(document.getElementById("chart-rsi")),
+    kdj: echarts.init(document.getElementById("chart-kdj")),
+    vwapdev: echarts.init(document.getElementById("chart-vwapdev")),
+  };
+  echarts.connect([mainChart, ...Object.values(subCharts)]);
+
+  // ============================================================
+  // 技术指标计算引擎（标准 EMA / MACD / RSI / KDJ / MA）
+  // ============================================================
+  function calcEMA(arr, period) {
+    if (!arr.length) return [];
+    const k = 2 / (period + 1);
+    const out = [arr[0]];
+    for (let i = 1; i < arr.length; i++) {
+      out.push(arr[i] * k + out[i - 1] * (1 - k));
+    }
+    return out;
+  }
+
+  function calcMACD(prices, fast = 12, slow = 26, sig = 9) {
+    if (!prices.length) return { dif: [], dea: [], hist: [] };
+    const emaFast = calcEMA(prices, fast);
+    const emaSlow = calcEMA(prices, slow);
+    const dif = prices.map((_, i) => emaFast[i] - emaSlow[i]);
+    const dea = calcEMA(dif, sig);
+    const hist = dif.map((v, i) => (v - dea[i]) * 2);
+    return { dif, dea, hist };
+  }
+
+  function calcRSI(prices, period = 6) {
+    if (!prices.length) return [];
+    const out = [50];
+    let avgGain = 0;
+    let avgLoss = 0;
+    const alpha = 1 / period;
+    for (let i = 1; i < prices.length; i++) {
+      const diff = prices[i] - prices[i - 1];
+      const gain = diff > 0 ? diff : 0;
+      const loss = diff < 0 ? -diff : 0;
+      if (i === 1) {
+        avgGain = gain;
+        avgLoss = loss;
+      } else {
+        avgGain = avgGain * (1 - alpha) + gain * alpha;
+        avgLoss = avgLoss * (1 - alpha) + loss * alpha;
+      }
+      if (avgLoss === 0) out.push(avgGain === 0 ? 50 : 100);
+      else out.push(Number((100 - 100 / (1 + avgGain / avgLoss)).toFixed(2)));
+    }
+    return out;
+  }
+
+  function calcKDJ(prices, n = 9) {
+    if (!prices.length) return { k: [], d: [], j: [] };
+    const kArr = [], dArr = [], jArr = [];
+    let prevK = 50, prevD = 50;
+    for (let i = 0; i < prices.length; i++) {
+      const start = Math.max(0, i - n + 1);
+      let lo = prices[start], hi = prices[start];
+      for (let m = start + 1; m <= i; m++) {
+        if (prices[m] < lo) lo = prices[m];
+        if (prices[m] > hi) hi = prices[m];
+      }
+      const rsv = hi === lo ? 50 : ((prices[i] - lo) / (hi - lo)) * 100;
+      const k = (2 / 3) * prevK + (1 / 3) * rsv;
+      const d = (2 / 3) * prevD + (1 / 3) * k;
+      const j = 3 * k - 2 * d;
+      kArr.push(Number(k.toFixed(2)));
+      dArr.push(Number(d.toFixed(2)));
+      jArr.push(Number(j.toFixed(2)));
+      prevK = k; prevD = d;
+    }
+    return { k: kArr, d: dArr, j: jArr };
+  }
+
+  function calcSMA(arr, period) {
+    const out = [];
+    let sum = 0;
+    for (let i = 0; i < arr.length; i++) {
+      sum += arr[i];
+      if (i >= period) sum -= arr[i - period];
+      const cnt = Math.min(i + 1, period);
+      out.push(Number((sum / cnt).toFixed(1)));
+    }
+    return out;
+  }
 
   function buildFullDayAxis(extraTimes = []) {
     const slots = [];
@@ -343,6 +535,30 @@
   function saveState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(watchlist));
     localStorage.setItem(OVERLAY_KEY, JSON.stringify(Array.from(overlaySet)));
+    localStorage.setItem(IND_STORAGE_KEY, JSON.stringify(Array.from(activeIndicators)));
+  }
+
+  function syncIndicatorUI() {
+    let visibleCount = 0;
+    IND_KEYS.forEach(k => {
+      const on = activeIndicators.has(k);
+      if (on) visibleCount++;
+      document.getElementById(`ind-pill-${k}`).classList.toggle("active", on);
+      document.getElementById(`pane-${k}`).classList.toggle("show", on);
+    });
+    // 根据开启的副图数量微调主图高度，避免页面拉得过长
+    const mainH = visibleCount === 0 ? 455 : visibleCount === 1 ? 375 : visibleCount === 2 ? 320 : 285;
+    document.getElementById("main-chart").style.height = `${mainH}px`;
+    mainChart.resize();
+    IND_KEYS.forEach(k => { if (activeIndicators.has(k)) subCharts[k].resize(); });
+  }
+
+  function toggleIndicator(key) {
+    if (activeIndicators.has(key)) activeIndicators.delete(key);
+    else activeIndicators.add(key);
+    saveState();
+    syncIndicatorUI();
+    if (lastSnapshot) renderSubIndicators(lastSnapshot);
   }
 
   function clsNum(v) { return v > 0 ? "up" : v < 0 ? "down" : "flat"; }
@@ -501,9 +717,7 @@
     chartMode = m;
     document.getElementById("btn-mode-multi").classList.toggle("active", m === "multi");
     document.getElementById("btn-mode-single").classList.toggle("active", m === "single");
-    document.getElementById("vol-chart").style.display = m === "single" ? "block" : "none";
-    document.getElementById("main-chart").style.height = m === "single" ? "330px" : "455px";
-    mainChart.resize(); volChart.resize();
+    syncIndicatorUI();
     if (lastSnapshot) renderChart(lastSnapshot);
   }
 
@@ -572,10 +786,22 @@
     hintEl.textContent = ov.hint || "";
     hintEl.className = `ov-hint ${ov.regime || "NEUTRAL"}`;
 
-    renderWatchlist(data.etfs || []);
+    const etfs = data.etfs || [];
+    if (etfs.length && !etfs.some(e => e.code === focusCode)) {
+      focusCode = etfs[0].code;
+    }
+
+    // 同步副图目标选择器
+    const sel = document.getElementById("ind-target-sel");
+    const optsHtml = etfs.map(e => `<option value="${e.code}">${e.name} (${e.code})</option>`).join("");
+    if (sel.innerHTML !== optsHtml) sel.innerHTML = optsHtml;
+    sel.value = focusCode;
+
+    renderWatchlist(etfs);
     renderChart(data);
+    renderSubIndicators(data);
     renderAlertFeed(data.signals || []);
-    renderOrderBook(data.etfs || []);
+    renderOrderBook(etfs);
   }
 
   function renderWatchlist(etfs) {
@@ -632,7 +858,7 @@
     const fallbackItems = etfs.filter(e => e.data_source === "仅实时快照");
     if (fallbackItems.length) {
       const sampleErr = fallbackItems[0].fetch_error || "外部历史分时接口暂时无响应";
-      warnEl.textContent = `⚠ 分时历史源拉取降级（当前仅显示实时快照累点）：${sampleErr}。请查看后端终端日志或稍后自动重试。`;
+      warnEl.textContent = `⚠ 分时历史源拉取降级（当前仅显示实时快照累点）：${sampleErr}。`;
       warnEl.classList.add("show");
     } else {
       warnEl.classList.remove("show");
@@ -649,7 +875,6 @@
       document.getElementById("chart-focus-title").textContent = `同图跟踪 ${activeList.length} 只 ETF`;
       document.getElementById("chart-stat-line").textContent = `分时源: ${srcSummary} · 今日捕捉 ${totalSigs} 个异动点`;
 
-      // 计算合理纵轴范围，确保 0% 基准线与曲线清晰可见
       let allVals = [0];
       activeList.forEach(e => (e.pct_series || []).forEach(v => { if (v !== null && !Number.isNaN(v)) allVals.push(v); }));
       const rawMin = Math.min(...allVals);
@@ -710,7 +935,7 @@
           valueFormatter: v => (v !== null && v !== undefined ? `${v > 0 ? "+" : ""}${Number(v).toFixed(2)}%` : "--")
         },
         legend: { top: 0, data: legendNames, textStyle: { color: "#cbd5e1", fontSize: 12 } },
-        grid: { left: 54, right: 24, top: 38, bottom: 28 },
+        grid: { left: 58, right: 24, top: 36, bottom: 24 },
         xAxis: {
           type: "category",
           boundaryGap: false,
@@ -736,7 +961,6 @@
       const axisTimes = buildFullDayAxis(target.times || []);
       const pxMap = new Map((target.times || []).map((t, i) => [t, target.prices[i]]));
       const vwapMap = new Map((target.times || []).map((t, i) => [t, target.vwaps[i]]));
-      const volMap = new Map((target.times || []).map((t, i) => [t, target.vols[i]]));
 
       const alignedPx = axisTimes.map(t => (pxMap.has(t) ? pxMap.get(t) : null));
       const alignedVwap = axisTimes.map(t => (vwapMap.has(t) ? vwapMap.get(t) : null));
@@ -756,16 +980,6 @@
           symbolSize: 40, itemStyle: { color: mpColor },
           label: { color: "#0b1120", fontSize: 10, fontWeight: "bold" }
         };
-      });
-
-      const volBars = axisTimes.map((t, idx) => {
-        const v = volMap.has(t) ? volMap.get(t) : null;
-        if (v === null) return null;
-        const curPx = alignedPx[idx];
-        const prevIdx = idx - 1;
-        const prevPx = prevIdx >= 0 ? alignedPx[prevIdx] : curPx;
-        const isDown = prevPx !== null && curPx !== null && curPx < prevPx;
-        return { value: v, itemStyle: { color: isDown ? "#10b981" : "#ef4444" } };
       });
 
       mainChart.setOption({
@@ -818,24 +1032,270 @@
           }
         ]
       }, true);
+    }
+  }
 
-      volChart.setOption({
-        backgroundColor: "transparent",
-        animation: false,
-        grid: { left: 58, right: 24, top: 12, bottom: 22 },
-        tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-        xAxis: {
-          type: "category",
-          data: axisTimes,
-          axisLine: { lineStyle: { color: "#334155" } },
-          axisLabel: {
-            color: "#94a3b8",
-            interval: (idx, val) => MAJOR_TICKS.has(val),
-            formatter: v => (v === "11:30" ? "11:30/13:00" : v)
+  function renderSubIndicators(data) {
+    const etfs = data.etfs || [];
+    const target = etfs.find(e => e.code === focusCode) || etfs[0];
+    if (!target || !target.times || !target.times.length) return;
+
+    const times = target.times;
+    const prices = target.prices || [];
+    const vwaps = target.vwaps || [];
+    const vols = target.vols || [];
+    const axisTimes = buildFullDayAxis(
+      chartMode === "multi"
+        ? etfs.filter(e => overlaySet.has(e.code)).flatMap(e => e.times || []).concat(times)
+        : times
+    );
+    const idxByTime = new Map(times.map((t, i) => [t, i]));
+
+    const baseAxis = {
+      type: "category",
+      boundaryGap: false,
+      data: axisTimes,
+      axisLine: { lineStyle: { color: "#334155" } },
+      axisLabel: {
+        color: "#94a3b8", fontSize: 10,
+        interval: (idx, val) => MAJOR_TICKS.has(val),
+        formatter: v => (v === "11:30" ? "11:30/13:00" : v)
+      }
+    };
+    const baseTooltip = {
+      trigger: "axis",
+      backgroundColor: "rgba(15,23,42,0.96)",
+      borderColor: "#334155",
+      textStyle: { color: "#e2e8f0", fontSize: 11 }
+    };
+    const baseGrid = { left: 58, right: 24, top: 10, bottom: 20 };
+
+    // 1) 成交量 VOL + 15期均量线
+    if (activeIndicators.has("vol")) {
+      const volMa15 = calcSMA(vols, 15);
+      const lastVol = vols[vols.length - 1] || 0;
+      const lastMa = volMa15[volMa15.length - 1] || 0;
+      const vr = lastMa > 0 ? (lastVol / lastMa).toFixed(2) : "1.00";
+      document.getElementById("meta-vol").textContent = `· ${target.name}(${target.code}) · 现量 ${Math.round(lastVol).toLocaleString()} / 15均 ${Math.round(lastMa).toLocaleString()}`;
+      document.getElementById("badge-vol").innerHTML =
+        Number(vr) >= 1.8
+          ? `<span class="sub-badge expand-red">放量脉冲 ${vr}x</span>`
+          : `<span class="sub-muted">相对量比 ${vr}x</span>`;
+
+      const barData = axisTimes.map(t => {
+        if (!idxByTime.has(t)) return null;
+        const i = idxByTime.get(t);
+        const v = vols[i];
+        const isDown = i > 0 && prices[i] < prices[i - 1];
+        const isSpike = volMa15[i] > 0 && v >= volMa15[i] * 1.8;
+        const color = isDown
+          ? (isSpike ? "#059669" : "rgba(16,185,129,0.72)")
+          : (isSpike ? "#f59e0b" : "rgba(239,68,68,0.78)");
+        return { value: v, itemStyle: { color } };
+      });
+      const maData = axisTimes.map(t => (idxByTime.has(t) ? volMa15[idxByTime.get(t)] : null));
+
+      subCharts.vol.setOption({
+        backgroundColor: "transparent", animation: false, tooltip: baseTooltip, grid: baseGrid,
+        xAxis: baseAxis,
+        yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1a2538" } } },
+        series: [
+          { name: "成交量", type: "bar", barMaxWidth: target.bar_mins >= 5 ? 6 : 2.5, data: barData },
+          { name: "15期均量", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.3, color: "#38bdf8" }, data: maData }
+        ]
+      }, true);
+    }
+
+    // 2) MACD (12, 26, 9) — 高亮红柱缩头 & 绿柱缩脚
+    if (activeIndicators.has("macd")) {
+      const { dif, dea, hist } = calcMACD(prices, 12, 26, 9);
+      const n = hist.length;
+      const lastDif = n ? dif[n - 1] : 0;
+      const lastDea = n ? dea[n - 1] : 0;
+      const lastH = n ? hist[n - 1] : 0;
+
+      // 统计末端连续缩头 / 缩脚根数
+      let shrinkRedCnt = 0;
+      let shrinkGreenCnt = 0;
+      if (lastH > 0) {
+        for (let i = n - 1; i >= 1; i--) {
+          if (hist[i] > 0 && hist[i] < hist[i - 1]) shrinkRedCnt++;
+          else break;
+        }
+      } else if (lastH < 0) {
+        for (let i = n - 1; i >= 1; i--) {
+          if (hist[i] < 0 && hist[i] > hist[i - 1]) shrinkGreenCnt++;
+          else break;
+        }
+      }
+
+      document.getElementById("meta-macd").textContent =
+        `· ${target.name} · DIF ${lastDif.toFixed(4)} / DEA ${lastDea.toFixed(4)} / 柱 ${lastH.toFixed(4)}`;
+
+      const badgeEl = document.getElementById("badge-macd");
+      if (shrinkRedCnt >= 2) {
+        badgeEl.innerHTML = `<span class="sub-badge shrink-red">红柱连缩 ${shrinkRedCnt} 根 · 冲高动能减弱</span>`;
+      } else if (shrinkRedCnt === 1) {
+        badgeEl.innerHTML = `<span class="sub-badge shrink-red">红柱首根缩头 · 观察次根确认</span>`;
+      } else if (lastH > 0) {
+        badgeEl.innerHTML = `<span class="sub-badge expand-red">红柱放大 · 动能延续</span>`;
+      } else if (shrinkGreenCnt >= 2) {
+        badgeEl.innerHTML = `<span class="sub-badge shrink-green">绿柱连缩 ${shrinkGreenCnt} 根 · 跌势趋缓</span>`;
+      } else if (shrinkGreenCnt === 1) {
+        badgeEl.innerHTML = `<span class="sub-badge shrink-green">绿柱首根缩脚</span>`;
+      } else {
+        badgeEl.innerHTML = `<span class="sub-badge expand-green">绿柱放大 · 下杀动能中</span>`;
+      }
+
+      const histData = axisTimes.map(t => {
+        if (!idxByTime.has(t)) return null;
+        const i = idxByTime.get(t);
+        const h = hist[i];
+        const prevH = i > 0 ? hist[i - 1] : 0;
+        let color = "#ef4444";
+        if (h >= 0) {
+          color = (i > 0 && h < prevH) ? "#f59e0b" : "#ef4444"; // 红柱缩头用琥珀橙警示
+        } else {
+          color = (i > 0 && h > prevH) ? "#34d399" : "#059669"; // 绿柱缩脚用亮绿提示
+        }
+        return { value: Number(h.toFixed(5)), itemStyle: { color } };
+      });
+      const difData = axisTimes.map(t => (idxByTime.has(t) ? Number(dif[idxByTime.get(t)].toFixed(5)) : null));
+      const deaData = axisTimes.map(t => (idxByTime.has(t) ? Number(dea[idxByTime.get(t)].toFixed(5)) : null));
+
+      // 标出“红柱连续2根减弱”的短线小顶提示点（仅在正柱显著区间）
+      const maxPosHist = Math.max(0.0001, ...hist);
+      const shrinkPins = [];
+      for (let i = 3; i < n; i++) {
+        const isTwoShrink = hist[i] > 0 && hist[i] < hist[i - 1] && hist[i - 1] < hist[i - 2];
+        const wasPeak = hist[i - 2] >= hist[i - 3] && hist[i - 2] >= maxPosHist * 0.25;
+        if (isTwoShrink && wasPeak) {
+          shrinkPins.push({
+            coord: [times[i], Number(hist[i].toFixed(5))],
+            value: "缩",
+            symbol: "triangle",
+            symbolRotate: 180,
+            symbolSize: 8,
+            symbolOffset: [0, -7],
+            itemStyle: { color: "#fbbf24" },
+            label: { show: false }
+          });
+        }
+      }
+
+      subCharts.macd.setOption({
+        backgroundColor: "transparent", animation: false, tooltip: baseTooltip, grid: baseGrid,
+        xAxis: baseAxis,
+        yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1a2538" } } },
+        series: [
+          {
+            name: "MACD柱", type: "bar", barMaxWidth: target.bar_mins >= 5 ? 6 : 2.5,
+            data: histData,
+            markPoint: { silent: true, data: shrinkPins }
+          },
+          { name: "DIF", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.3, color: "#38bdf8" }, data: difData },
+          { name: "DEA", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.3, color: "#facc15" }, data: deaData }
+        ]
+      }, true);
+    }
+
+    // 3) RSI (6 / 12)
+    if (activeIndicators.has("rsi")) {
+      const rsi6 = calcRSI(prices, 6);
+      const rsi12 = calcRSI(prices, 12);
+      const r6 = rsi6[rsi6.length - 1] ?? 50;
+      const r12 = rsi12[rsi12.length - 1] ?? 50;
+      document.getElementById("meta-rsi").textContent = `· ${target.name} · RSI6 ${r6.toFixed(1)} / RSI12 ${r12.toFixed(1)}`;
+      document.getElementById("badge-rsi").innerHTML = r6 >= 80
+        ? `<span class="sub-badge expand-red">超买区 (${r6.toFixed(0)})</span>`
+        : r6 <= 20
+        ? `<span class="sub-badge shrink-green">超卖区 (${r6.toFixed(0)})</span>`
+        : `<span class="sub-muted">中性 (${r6.toFixed(0)})</span>`;
+
+      subCharts.rsi.setOption({
+        backgroundColor: "transparent", animation: false, tooltip: baseTooltip, grid: baseGrid,
+        xAxis: baseAxis,
+        yAxis: { type: "value", min: 0, max: 100, splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1a2538" } } },
+        series: [
+          {
+            name: "RSI(6)", type: "line", showSymbol: false, connectNulls: true,
+            lineStyle: { width: 1.5, color: "#f472b6" },
+            data: axisTimes.map(t => (idxByTime.has(t) ? rsi6[idxByTime.get(t)] : null)),
+            markLine: {
+              silent: true, symbol: "none",
+              lineStyle: { type: "dashed", width: 1, color: "#475569" },
+              label: { show: false },
+              data: [{ yAxis: 80 }, { yAxis: 20 }]
+            }
+          },
+          {
+            name: "RSI(12)", type: "line", showSymbol: false, connectNulls: true,
+            lineStyle: { width: 1.2, color: "#38bdf8" },
+            data: axisTimes.map(t => (idxByTime.has(t) ? rsi12[idxByTime.get(t)] : null))
           }
-        },
-        yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8" }, splitLine: { lineStyle: { color: "#1a2538" } } },
-        series: [{ name: "成交量", type: "bar", barMaxWidth: target.bar_mins >= 5 ? 6 : 2, data: volBars }]
+        ]
+      }, true);
+    }
+
+    // 4) KDJ (9, 3, 3)
+    if (activeIndicators.has("kdj")) {
+      const { k, d, j } = calcKDJ(prices, 9);
+      const lk = k[k.length - 1] ?? 50, ld = d[d.length - 1] ?? 50, lj = j[j.length - 1] ?? 50;
+      document.getElementById("meta-kdj").textContent = `· ${target.name} · K ${lk.toFixed(1)} / D ${ld.toFixed(1)} / J ${lj.toFixed(1)}`;
+      document.getElementById("badge-kdj").innerHTML = lj >= 85
+        ? `<span class="sub-badge expand-red">高位钝化 J=${lj.toFixed(0)}</span>`
+        : lj <= 15
+        ? `<span class="sub-badge shrink-green">超卖区 J=${lj.toFixed(0)}</span>`
+        : `<span class="sub-muted">J=${lj.toFixed(0)}</span>`;
+
+      subCharts.kdj.setOption({
+        backgroundColor: "transparent", animation: false, tooltip: baseTooltip, grid: baseGrid,
+        xAxis: baseAxis,
+        yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1a2538" } } },
+        series: [
+          {
+            name: "K", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.3, color: "#38bdf8" },
+            data: axisTimes.map(t => (idxByTime.has(t) ? k[idxByTime.get(t)] : null)),
+            markLine: {
+              silent: true, symbol: "none",
+              lineStyle: { type: "dashed", width: 1, color: "#475569" },
+              label: { show: false },
+              data: [{ yAxis: 80 }, { yAxis: 20 }]
+            }
+          },
+          { name: "D", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.3, color: "#facc15" }, data: axisTimes.map(t => (idxByTime.has(t) ? d[idxByTime.get(t)] : null)) },
+          { name: "J", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.5, color: "#c084fc" }, data: axisTimes.map(t => (idxByTime.has(t) ? j[idxByTime.get(t)] : null)) }
+        ]
+      }, true);
+    }
+
+    // 5) 分时均价线偏离 VWAP%
+    if (activeIndicators.has("vwapdev")) {
+      const devs = prices.map((p, i) => (vwaps[i] > 0 ? Number((((p - vwaps[i]) / vwaps[i]) * 100).toFixed(2)) : 0));
+      const lastDev = devs[devs.length - 1] ?? 0;
+      document.getElementById("meta-vwapdev").textContent = `· ${target.name} · 当前偏离均价线 ${fmtPct(lastDev)}`;
+      document.getElementById("badge-vwapdev").innerHTML = lastDev >= 0.65
+        ? `<span class="sub-badge shrink-red">正偏离过热 ${fmtPct(lastDev)}</span>`
+        : lastDev <= -0.65
+        ? `<span class="sub-badge shrink-green">负偏离超跌 ${fmtPct(lastDev)}</span>`
+        : `<span class="sub-muted">贴近均线 ${fmtPct(lastDev)}</span>`;
+
+      subCharts.vwapdev.setOption({
+        backgroundColor: "transparent", animation: false, tooltip: baseTooltip, grid: baseGrid,
+        xAxis: baseAxis,
+        yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: v => `${v > 0 ? "+" : ""}${v}%` }, splitLine: { lineStyle: { color: "#1a2538" } } },
+        series: [{
+          name: "VWAP偏离%", type: "line", showSymbol: false, connectNulls: true,
+          lineStyle: { width: 1.6, color: "#fb923c" },
+          areaStyle: { color: "rgba(251,146,60,0.12)" },
+          data: axisTimes.map(t => (idxByTime.has(t) ? devs[idxByTime.get(t)] : null)),
+          markLine: {
+            silent: true, symbol: "none",
+            lineStyle: { type: "dashed", width: 1, color: "#475569" },
+            label: { show: false },
+            data: [{ yAxis: 0.65 }, { yAxis: 0 }, { yAxis: -0.65 }]
+          }
+        }]
       }, true);
     }
   }
@@ -890,8 +1350,14 @@
       (bidHtml || '<div class="sub-muted">暂无买盘数据</div>');
   }
 
-  window.addEventListener("resize", () => { mainChart.resize(); volChart.resize(); });
-  document.addEventListener("DOMContentLoaded", () => { fetchRadar(true); });
+  window.addEventListener("resize", () => {
+    mainChart.resize();
+    Object.values(subCharts).forEach(c => c.resize());
+  });
+  document.addEventListener("DOMContentLoaded", () => {
+    syncIndicatorUI();
+    fetchRadar(true);
+  });
 </script>
 </body>
 </html>
