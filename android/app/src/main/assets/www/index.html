@@ -41,7 +41,7 @@
     .pill {
       display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
       font-size: 10px; font-weight: 700; background: rgba(56,189,248,0.14); color: var(--blue);
-      white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap; max-width: 145px; overflow: hidden; text-overflow: ellipsis;
     }
     .pill.live { background: rgba(16,185,129,0.16); color: var(--green); }
     .pill.warn { background: rgba(245,158,11,0.16); color: var(--amber); }
@@ -51,6 +51,7 @@
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       padding: 5px 8px; border-radius: 7px; cursor: pointer; font-size: 11px; font-weight: 600;
       display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+      white-space: nowrap; flex-shrink: 0;
     }
     button.active { background: rgba(56,189,248,0.2); border-color: var(--blue); color: var(--blue); }
     button.on { background: rgba(16,185,129,0.18); border-color: var(--green); color: var(--green); }
@@ -98,17 +99,29 @@
     }
 
     .row-between { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
-    .btn-group { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+    .btn-group { display: inline-flex; gap: 4px; flex-wrap: nowrap; align-items: center; }
 
-    /* 周期切换与均线条 */
+    /* 周期切换与局部放大快捷条 */
     .tf-row {
       display: flex; justify-content: space-between; align-items: center; gap: 6px;
       margin-bottom: 6px; overflow-x: auto; scrollbar-width: none;
     }
     .tf-row::-webkit-scrollbar { display: none; }
-    .tf-pills { display: inline-flex; gap: 3px; background: var(--bg); border: 1px solid var(--border); border-radius: 7px; padding: 2px; }
-    .tf-pills button { border: none; background: transparent; padding: 4px 7px; font-size: 11px; color: var(--muted); }
+    .tf-pills {
+      display: inline-flex; gap: 2px; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 7px; padding: 2px; flex-shrink: 0;
+    }
+    .tf-pills button {
+      border: none; background: transparent; padding: 4px 7px; font-size: 11px;
+      color: var(--muted); white-space: nowrap;
+    }
     .tf-pills button.active { background: rgba(56,189,248,0.22); color: var(--blue); }
+
+    .zoom-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      margin-bottom: 6px; overflow-x: auto; scrollbar-width: none;
+    }
+    .zoom-row::-webkit-scrollbar { display: none; }
 
     .ma-bar {
       display: none; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
@@ -128,7 +141,6 @@
       border-radius: 5px; padding: 3px 6px; font-size: 11px;
     }
 
-    /* 0.5成 做T配对记账条 */
     .t-bar {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
       margin-bottom: 6px; padding: 7px 8px; border-radius: 7px;
@@ -140,7 +152,7 @@
       border-radius: 5px; padding: 2px 5px; font-size: 11px;
     }
 
-    #radar-main-chart { width: 100%; height: 255px; }
+    #radar-main-chart { width: 100%; height: 275px; }
     .ind-bar {
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px;
       margin-top: 7px; padding: 6px 8px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border);
@@ -149,7 +161,7 @@
     .ind-pills::-webkit-scrollbar { display: none; }
     .ind-pill {
       flex: 0 0 auto; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border);
-      background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 600;
+      background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 600; white-space: nowrap;
     }
     .ind-pill.active { background: rgba(56,189,248,0.18); border-color: var(--blue); color: var(--blue); }
     select.mini-sel {
@@ -166,7 +178,7 @@
     .sub-badge.expand-red { background: rgba(239,68,68,0.20); color: #fca5a5; }
     .sub-badge.shrink-green { background: rgba(16,185,129,0.22); color: #6ee7b7; }
     .sub-badge.expand-green { background: rgba(16,185,129,0.12); color: #94a3b8; }
-    .sub-chart { width: 100%; height: 104px; }
+    .sub-chart { width: 100%; height: 108px; }
 
     .add-row { display: flex; gap: 6px; margin-bottom: 8px; }
     .add-row input {
@@ -231,8 +243,8 @@
     .kpi-val { font-size: 18px; font-weight: 700; }
     .kpi-sub { color: var(--muted); font-size: 10px; margin-top: 3px; }
 
-    #nt-main-chart { width: 100%; height: 270px; }
-    #nt-flow-chart { width: 100%; height: 120px; margin-top: 4px; }
+    #nt-main-chart { width: 100%; height: 285px; }
+    #nt-flow-chart { width: 100%; height: 125px; margin-top: 4px; }
     .chk-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; }
     .chk-chip {
       display: inline-flex; align-items: center; gap: 4px; padding: 4px 7px; border-radius: 6px;
@@ -311,6 +323,7 @@
   </div>
   <div class="tb-right" id="nt-top-actions" style="display:none;">
     <span class="pill" id="nt-sync-pill">本地留存中</span>
+    <button id="btn-nt-resync" style="padding:4px 7px; font-size:10px;" onclick="syncNationalTeamAuto(true)">↻ 补齐</button>
   </div>
 </div>
 
@@ -340,7 +353,7 @@
     </div>
   </div>
 
-  <!-- 主图 + 周期/均线/做T记账/副图指标卡 -->
+  <!-- 主图 + 周期/缩放时段/标点密度/均线/做T记账/副图指标卡 -->
   <div class="card">
     <div class="tf-row">
       <div class="tf-pills">
@@ -361,6 +374,18 @@
       </div>
     </div>
 
+    <!-- 分时局部时段快速放大 + 信号标点密度开关（彻底解决密集糊成一团） -->
+    <div class="zoom-row" id="intraday-zoom-row">
+      <div class="tf-pills">
+        <button id="zp-all" class="active" onclick="setZoomPreset('all')">全天</button>
+        <button id="zp-am" onclick="setZoomPreset('am')">早盘</button>
+        <button id="zp-pm" onclick="setZoomPreset('pm')">午盘</button>
+        <button id="zp-60m" onclick="setZoomPreset('60m')">近60m</button>
+        <button id="zp-30m" onclick="setZoomPreset('30m')">近30m</button>
+      </div>
+      <button id="btn-marker-mode" style="padding:4px 7px; font-size:10px;" onclick="cycleMarkerMode()">标点: 精简点</button>
+    </div>
+
     <!-- 0.5成 做 T 配对记账条 -->
     <div class="t-bar" id="t-bar"></div>
 
@@ -373,7 +398,7 @@
       </div>
     </div>
 
-    <div class="sub-muted" id="radar-chart-meta" style="margin-bottom:4px;">正在直连拉取分时...</div>
+    <div class="sub-muted" id="radar-chart-meta" style="margin-bottom:4px;">支持双指捏合缩放 · 拖动下方滑块查看任意细时间段</div>
     <div id="radar-main-chart"></div>
 
     <!-- 副图指标自选栏 -->
@@ -448,7 +473,7 @@
 <div class="page" id="page-nt">
   <div id="nt-alert-banner" class="nt-banner" data-level="NORMAL">
     <div id="nt-alert-text">正在获取 9 只核心宽基实时量能与本地留存历史...</div>
-    <div class="sub-muted" id="nt-alert-meta" style="margin-top:2px;">手机本机 SQLite 自动增量留存</div>
+    <div class="sub-muted" id="nt-alert-meta" style="margin-top:2px;">手机本地 SQLite 自动深度回填与永久留存（支持断点续传）</div>
   </div>
 
   <div class="kpi-grid">
@@ -619,6 +644,8 @@ function nativeNotify(title, body, vibrateMs = 240) {
     try { if (vibrateMs > 0) window.NativeBridge.vibrate(vibrateMs); window.NativeBridge.notifyAlert(title, body); } catch (e) {}
   }
 }
+
+function sleepMs(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 // ============================================================
 // 2. 公共常量与工具函数
@@ -836,7 +863,7 @@ async function fetchTencentQuotes(symbols) {
 const _minCache = new Map();
 const _badSrcUntil = new Map();
 const _fallbackTickHist = new Map();
-const _dailyKlineMem = new Map(); // code -> { ts, bars, source }
+const _dailyKlineMem = new Map();
 
 function buildCumVwap(rawBars, isCumVol = false) {
   const out = []; let prevV = 0, cpv = 0, cv = 0;
@@ -944,7 +971,6 @@ async function fetchDailyKlineForCode(code) {
   const sym = `${inferMarket(code)}${code}`;
   let bars = [], source = "无数据";
 
-  // 1) 新浪日K（近4年 1023 根，免 Key 稳定）
   try {
     const txt = await nativeHttpGet(
       `https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${sym}&scale=240&ma=no&datalen=1023`,
@@ -961,7 +987,6 @@ async function fetchDailyKlineForCode(code) {
     }
   } catch (e) {}
 
-  // 2) 东财日K备用
   if (bars.length < 5) {
     try {
       const secid = `${sym.startsWith("sh") ? "1" : "0"}.${code}`;
@@ -991,7 +1016,7 @@ async function fetchDailyKlineForCode(code) {
 }
 
 // ============================================================
-// 5. 页面 1：盘中去噪雷达 + S2 ORB + 做T记账 + K线均线
+// 5. 页面 1：盘中去噪雷达 + S2 ORB + 局部缩放 + 精简标点
 // ============================================================
 let activeTab = "radar";
 let watchlist = dbLoadJson("m_watchlist_v1", ["159558", "159530", "562500", "588000", "510300"]);
@@ -1001,10 +1026,11 @@ let radarCfg = dbLoadJson("m_radar_cfg_v1", { surge: 0.65, drop: 0.65, stall: 0.
 let soundPref = dbLoadJson("m_sound_pref_v1", { on: true, scope: "all" });
 let customMAs = dbLoadJson("m_custom_ma_v1", [{ p: 5, on: true }, { p: 10, on: true }, { p: 20, on: true }, { p: 60, on: true }]);
 let tJournal = dbLoadJson("m_t_journal_v1", {});
+let markerMode = dbLoadJson("m_marker_mode_v1", "dot"); // dot(精简点) | full(详细) | none(隐藏)
 
 let focusCode = watchlist[0] || "159558";
 let chartMode = "multi";
-let timeframe = "1m"; // 1m | 5m | day | week | month
+let timeframe = "1m";
 let pollSec = 2;
 let keepAwake = false;
 let bgKeepOn = false;
@@ -1014,6 +1040,10 @@ let radarSnapshot = null;
 let radarInitDone = false;
 const seenSigIds = new Set();
 let overseasCache = { ts: 0, data: null };
+
+// 分时图缩放状态记忆（防止 2 秒轮询重置用户刚放大的局部视野）
+let zoomPreset = "all"; // all | am | pm | 60m | 30m | custom
+let intradayZoom = { start: 0, end: 100 };
 
 let radarMainChart, subCharts = {}, ntMainChart, ntFlowChart;
 
@@ -1027,6 +1057,56 @@ function saveRadarPrefs() {
   dbSaveJson("m_sound_pref_v1", soundPref);
   dbSaveJson("m_custom_ma_v1", customMAs);
   dbSaveJson("m_t_journal_v1", tJournal);
+  dbSaveJson("m_marker_mode_v1", markerMode);
+}
+
+function syncMarkerUI() {
+  const lb = markerMode === "dot" ? "标点: 精简点" : markerMode === "full" ? "标点: 详细" : "标点: 隐藏";
+  document.getElementById("btn-marker-mode").textContent = lb;
+}
+
+function cycleMarkerMode() {
+  markerMode = markerMode === "dot" ? "full" : markerMode === "full" ? "none" : "dot";
+  saveRadarPrefs();
+  syncMarkerUI();
+  refreshRadarView();
+}
+
+function syncZoomPresetUI() {
+  ["all", "am", "pm", "60m", "30m"].forEach(k => {
+    const el = document.getElementById(`zp-${k}`);
+    if (el) el.classList.toggle("active", zoomPreset === k);
+  });
+}
+
+function computePresetZoom(axis, latestTime) {
+  if (!axis || axis.length < 10) return { start: 0, end: 100 };
+  const n = axis.length;
+  const idxOf = t => {
+    const exact = axis.indexOf(t);
+    if (exact >= 0) return exact;
+    for (let i = 0; i < n; i++) if (axis[i] >= t) return i;
+    return n - 1;
+  };
+  if (zoomPreset === "all") return { start: 0, end: 100 };
+  if (zoomPreset === "am") return { start: 0, end: Math.min(100, Number(((idxOf("11:30") / (n - 1)) * 100).toFixed(1))) };
+  if (zoomPreset === "pm") return { start: Number(((idxOf("13:00") / (n - 1)) * 100).toFixed(1)), end: 100 };
+  if (zoomPreset === "60m" || zoomPreset === "30m") {
+    const win = zoomPreset === "60m" ? 60 : 30;
+    const endIdx = latestTime ? idxOf(latestTime) : (n - 1);
+    const startIdx = Math.max(0, endIdx - win);
+    return {
+      start: Number(((startIdx / (n - 1)) * 100).toFixed(1)),
+      end: Math.min(100, Number((((endIdx + 3) / (n - 1)) * 100).toFixed(1)))
+    };
+  }
+  return intradayZoom;
+}
+
+function setZoomPreset(p) {
+  zoomPreset = p;
+  syncZoomPresetUI();
+  refreshRadarView();
 }
 
 function syncSoundUI() {
@@ -1053,14 +1133,8 @@ function toggleBgKeep() {
     alert("后台保活服务仅在安装的安卓 APK 中可用。");
     return;
   }
-  if (bgKeepOn) {
-    window.NativeBridge.stopBgMonitor();
-    bgKeepOn = false;
-  } else {
-    saveRadarPrefs();
-    window.NativeBridge.startBgMonitor();
-    bgKeepOn = true;
-  }
+  if (bgKeepOn) { window.NativeBridge.stopBgMonitor(); bgKeepOn = false; }
+  else { saveRadarPrefs(); window.NativeBridge.startBgMonitor(); bgKeepOn = true; }
   syncBgKeepUI();
 }
 
@@ -1114,14 +1188,11 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
   const ageStall = Math.max(1, Math.round(5 / barMins));
   const minStart = barMins === 1 ? 4 : 1;
 
-  // 开盘 15m ORB 区间
   const orbSlice = merged.filter(x => x.time <= "09:45");
   const orbReady = orbSlice.length >= (barMins === 1 ? 10 : 3);
   const orbHigh = orbReady ? Math.max(...orbSlice.map(x => x.high || x.price)) : null;
   const orbLow = orbReady ? Math.min(...orbSlice.map(x => x.low || x.price)) : null;
   let orbTriggers = 0, orbLastDir = 0;
-
-  // 首次破均线状态机
   let vwapArmed = false;
 
   const signals = [], lastFired = {};
@@ -1154,7 +1225,6 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
 
     const canFire = k => ((i - (lastFired[k] ?? -999)) * barMins >= radarCfg.cool);
 
-    // 1) 急拉
     const isSurge = barMins === 1 ? (ret3 >= radarCfg.surge || ret5 >= radarCfg.surge * 1.35) : (ret5 >= radarCfg.surge * 1.35);
     if (isSurge && (vr >= radarCfg.vol || vdev >= 0.65) && canFire("SURGE_SPIKE")) {
       lastFired.SURGE_SPIKE = i;
@@ -1167,7 +1237,6 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
       });
     }
 
-    // 2) 急跌
     const isDrop = barMins === 1 ? (ret3 <= -radarCfg.drop || ret5 <= -radarCfg.drop * 1.35) : (ret5 <= -radarCfg.drop * 1.35);
     if (isDrop && (vr >= radarCfg.vol || vdev <= -0.60) && canFire("PLUNGE_DROP")) {
       lastFired.PLUNGE_DROP = i;
@@ -1181,7 +1250,6 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
       });
     }
 
-    // 3) 放量滞涨（已砍掉易卖飞纯横盘）
     const pb = runHigh > 0 ? ((runHigh - px) / runHigh) * 100 : 0;
     const age = i - runHighIdx;
     if ((pctChg >= radarCfg.stall || vdev >= 0.55) && pb <= 0.45 && age >= ageStall && i >= Math.max(2, Math.round(10 / barMins)) && canFire("HIGH_STALL")) {
@@ -1200,7 +1268,6 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
       }
     }
 
-    // 4) 首次冲高破均线（状态机去重）
     if (vwapArmed && vdev <= -0.25 && ret3 <= -0.15) {
       vwapArmed = false;
       lastFired.VWAP_BREAKDOWN = i;
@@ -1212,7 +1279,6 @@ function detectSignals(code, name, quote, minEntry, ovRegime) {
       });
     }
 
-    // 5) S2 开盘15m ORB 顺势突破
     if (orbReady && orbHigh && orbLow && orbTriggers < 2 && t >= "09:46" && t <= "14:15") {
       if (px > orbHigh * 1.0015 && px > vwap && vr >= 1.1 && orbLastDir !== 1 && canFire("ORB_BREAK")) {
         orbTriggers++; orbLastDir = 1; lastFired.ORB_BREAK = i;
@@ -1418,6 +1484,32 @@ function sigColor(type) {
   return "#a78bfa";
 }
 
+function buildSignalMarkPoints(signals, usePrice) {
+  if (markerMode === "none" || !signals || !signals.length) return [];
+  return signals.map(s => {
+    const col = sigColor(s.type);
+    const valY = usePrice ? s.price : s.pct_chg;
+    if (markerMode === "dot") {
+      return {
+        name: `${s.tag} ${s.name}`,
+        coord: [s.time, valY],
+        symbol: (s.type === "ORB_LONG" || s.type === "SURGE_SPIKE") ? "triangle" : "circle",
+        symbolSize: 9,
+        itemStyle: { color: col, borderColor: "#080d18", borderWidth: 1.4 },
+        label: { show: false }
+      };
+    }
+    return {
+      name: `${s.tag} ${s.name}`,
+      coord: [s.time, valY],
+      value: s.tag.replace("首次", "").replace("放量", "").slice(0, 3),
+      symbolSize: 24,
+      itemStyle: { color: col },
+      label: { color: "#0b1120", fontSize: 8, fontWeight: "bold" }
+    };
+  });
+}
+
 function renderRadarAll() {
   if (!radarSnapshot) return;
   const { fetched_at, overseas, etfs, signals } = radarSnapshot;
@@ -1454,7 +1546,6 @@ async function renderMobileKline() {
   const entry = await fetchDailyKlineForCode(focusCode);
   let bars = entry.bars.map(x => ({ ...x }));
 
-  // 融合当日实时价
   if (etf && etf.price > 0) {
     const qd = etf.quote_date || fmtDateISO(getBeijingNow());
     const o = etf.open > 0 ? etf.open : etf.price;
@@ -1491,64 +1582,94 @@ async function renderMobileKline() {
     backgroundColor: "transparent", animation: false,
     tooltip: { trigger: "axis", axisPointer: { type: "cross" }, backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10 } },
     legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10 }, itemWidth: 10 },
-    grid: { left: 46, right: 12, top: 28, bottom: 26 },
-    dataZoom: [{ type: "inside", xAxisIndex: 0, start: startPct, end: 100 }],
+    grid: { left: 46, right: 12, top: 28, bottom: 38 },
+    dataZoom: [
+      { type: "inside", xAxisIndex: 0, start: startPct, end: 100 },
+      { type: "slider", height: 14, bottom: 4, start: startPct, end: 100, borderColor: "#25344d", textStyle: { color: "#94a3b8", fontSize: 9 } }
+    ],
     xAxis: { type: "category", data: dates, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 9 } },
     yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1a2538" } } },
     series
   }, true);
 
-  renderSubGeneric({ axis: dates, rawTimes: null, prices: closes, highs, lows, vols, vwaps: null, barW: 4, isKline: true, startPct });
+  renderSubGeneric({ axis: dates, rawTimes: null, prices: closes, highs, lows, vols, vwaps: null, barW: 4, isKline: true, zStart: startPct, zEnd: 100 });
 }
 
 function renderRadarMainChart(etfs) {
   if (!etfs.length) return;
+  const sigByTime = new Map();
+
   if (chartMode === "multi") {
     const selList = etfs.filter(e => overlaySet.has(e.code));
     const list = selList.length ? selList : [etfs[0]];
     const axis = buildFullDayAxis(list.flatMap(e => e.times));
-    const srcs = Array.from(new Set(list.map(e => `${e.source}(${e.bar_count})`))).join(" · ");
-    document.getElementById("radar-chart-meta").textContent = `同图 ${list.length} 只 · 源: ${srcs}`;
+    const latestTime = list.reduce((mx, e) => { const lt = e.times[e.times.length - 1] || ""; return lt > mx ? lt : mx; }, "");
+    const zoom = computePresetZoom(axis, latestTime);
+    intradayZoom = zoom;
 
-    let allV = [0]; list.forEach(e => e.pct_series.forEach(v => allV.push(v)));
-    const mn = Math.min(...allV), mx = Math.max(...allV), pad = Math.max(0.25, (mx - mn) * 0.14);
+    list.forEach(e => (e.signals || []).forEach(s => {
+      const arr = sigByTime.get(s.time) || [];
+      arr.push(`${s.tag} ${e.name.slice(0, 6)}`);
+      sigByTime.set(s.time, arr);
+    }));
+
+    const srcs = Array.from(new Set(list.map(e => `${e.source}(${e.bar_count})`))).join(" · ");
+    document.getElementById("radar-chart-meta").textContent = `同图 ${list.length} 只 · 源:${srcs} · 可双指放大/拖滑块`;
 
     const series = list.map((e, sIdx) => {
       const col = COLORS[etfs.findIndex(x => x.code === e.code) % COLORS.length];
       const map = new Map(e.times.map((t, i) => [t, e.pct_series[i]]));
-      const mps = e.signals.map(s => ({
-        coord: [s.time, s.pct_chg], value: s.tag.replace("首次", "").replace("放量", ""), symbolSize: 32,
-        itemStyle: { color: sigColor(s.type) }, label: { color: "#0b1120", fontSize: 9, fontWeight: "bold" }
-      }));
       return {
-        name: e.name, type: "line", smooth: 0.15, showSymbol: e.bar_count <= 3, connectNulls: true,
-        lineStyle: { width: e.code === focusCode ? 2.4 : 1.7, color: col }, itemStyle: { color: col },
-        data: axis.map(t => (map.has(t) ? map.get(t) : null)), markPoint: { data: mps },
+        name: e.name, type: "line", smooth: 0.12, showSymbol: e.bar_count <= 3, connectNulls: true,
+        lineStyle: { width: e.code === focusCode ? 2.2 : 1.5, color: col }, itemStyle: { color: col },
+        data: axis.map(t => (map.has(t) ? map.get(t) : null)),
+        markPoint: { data: buildSignalMarkPoints(e.signals, false) },
         markLine: sIdx === 0 ? { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#475569", width: 1 }, label: { show: false }, data: [{ yAxis: 0 }] } : undefined
       };
     });
 
     radarMainChart.setOption({
       backgroundColor: "transparent", animation: false,
-      tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-      legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 11 }, itemWidth: 12 },
-      grid: { left: 46, right: 12, top: 28, bottom: 20 },
-      xAxis: { type: "category", boundaryGap: false, data: axis, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 10, interval: (_, v) => MAJOR_TICKS.has(v) } },
-      yAxis: { type: "value", min: Number((mn - pad).toFixed(2)), max: Number((mx + pad).toFixed(2)), axisLabel: { color: "#94a3b8", fontSize: 10, formatter: v => `${v > 0 ? "+" : ""}${v.toFixed(1)}%` }, splitLine: { lineStyle: { color: "#1a2538" } } },
+      tooltip: {
+        trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 },
+        formatter: params => {
+          if (!params || !params.length) return "";
+          const t = params[0].axisValue;
+          let html = `<b>${t}</b>`;
+          params.forEach(p => { if (p.value !== null && p.value !== undefined) html += `<br/>${p.marker}${p.seriesName}: <b>${fmtPct(p.value)}</b>`; });
+          const evs = sigByTime.get(t);
+          if (evs && evs.length) html += `<br/><span style="color:#fcd34d;">${evs.join(" / ")}</span>`;
+          return html;
+        }
+      },
+      legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10 }, itemWidth: 10 },
+      grid: { left: 46, right: 10, top: 28, bottom: 42 },
+      dataZoom: [
+        { type: "inside", xAxisIndex: 0, start: zoom.start, end: zoom.end },
+        { type: "slider", height: 15, bottom: 4, start: zoom.start, end: zoom.end, borderColor: "#25344d", fillerColor: "rgba(56,189,248,0.16)", textStyle: { color: "#94a3b8", fontSize: 9 } }
+      ],
+      xAxis: { type: "category", boundaryGap: false, data: axis, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 9 } },
+      yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10, formatter: v => `${v > 0 ? "+" : ""}${Number(v).toFixed(1)}%` }, splitLine: { lineStyle: { color: "#1a2538" } } },
       series
     }, true);
   } else {
     const t = etfs.find(e => e.code === focusCode) || etfs[0];
     const src = timeframe === "5m" ? aggregateIntraday5m(t) : t;
     const axis = buildFullDayAxis(src.times);
+    const latestTime = src.times[src.times.length - 1] || "";
+    const zoom = computePresetZoom(axis, latestTime);
+    intradayZoom = zoom;
+
+    (t.signals || []).forEach(s => {
+      const arr = sigByTime.get(s.time) || [];
+      arr.push(`${s.tag} ${s.action}`);
+      sigByTime.set(s.time, arr);
+    });
+
     const pMap = new Map(src.times.map((tm, i) => [tm, src.prices[i]]));
     const vMap = new Map(src.times.map((tm, i) => [tm, src.vwaps[i]]));
     document.getElementById("radar-chart-meta").textContent = `${t.name}(${t.code}) ${timeframe} · 价 ${t.price} (${fmtPct(t.pct_chg)}) · VWAP ${t.vwap}`;
 
-    const mps = t.signals.map(s => ({
-      coord: [s.time, s.price], value: s.tag.replace("首次", "").replace("放量", ""), symbolSize: 34,
-      itemStyle: { color: sigColor(s.type) }, label: { color: "#0b1120", fontSize: 9, fontWeight: "bold" }
-    }));
     const mLines = [{ yAxis: t.prev_close, lineStyle: { color: "#64748b" }, label: { show: false } }];
     const rec = getActiveT(t.code);
     if (rec) {
@@ -1560,7 +1681,7 @@ function renderRadarMainChart(etfs) {
     }
 
     const series = [
-      { name: "现价", type: "line", showSymbol: t.bar_count <= 3, connectNulls: true, lineStyle: { width: 2.1, color: "#38bdf8" }, data: axis.map(x => pMap.has(x) ? pMap.get(x) : null), markPoint: { data: mps }, markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed" }, data: mLines } },
+      { name: "现价", type: "line", showSymbol: t.bar_count <= 3, connectNulls: true, lineStyle: { width: 2.0, color: "#38bdf8" }, data: axis.map(x => pMap.has(x) ? pMap.get(x) : null), markPoint: { data: buildSignalMarkPoints(t.signals, true) }, markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed" }, data: mLines } },
       { name: "VWAP", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.5, color: "#facc15" }, data: axis.map(x => vMap.has(x) ? vMap.get(x) : null) }
     ];
     customMAs.forEach((m, i) => {
@@ -1574,10 +1695,25 @@ function renderRadarMainChart(etfs) {
 
     radarMainChart.setOption({
       backgroundColor: "transparent", animation: false,
-      tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
+      tooltip: {
+        trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 },
+        formatter: params => {
+          if (!params || !params.length) return "";
+          const tm = params[0].axisValue;
+          let html = `<b>${tm}</b>`;
+          params.forEach(p => { if (p.value !== null && p.value !== undefined) html += `<br/>${p.marker}${p.seriesName}: <b>${Number(p.value).toFixed(3)}</b>`; });
+          const evs = sigByTime.get(tm);
+          if (evs && evs.length) html += `<br/><span style="color:#fcd34d;">${evs.join("<br/>")}</span>`;
+          return html;
+        }
+      },
       legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10 }, itemWidth: 10 },
-      grid: { left: 48, right: 12, top: 28, bottom: 20 },
-      xAxis: { type: "category", boundaryGap: false, data: axis, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 10, interval: (_, v) => MAJOR_TICKS.has(v) } },
+      grid: { left: 48, right: 10, top: 28, bottom: 42 },
+      dataZoom: [
+        { type: "inside", xAxisIndex: 0, start: zoom.start, end: zoom.end },
+        { type: "slider", height: 15, bottom: 4, start: zoom.start, end: zoom.end, borderColor: "#25344d", fillerColor: "rgba(56,189,248,0.16)", textStyle: { color: "#94a3b8", fontSize: 9 } }
+      ],
+      xAxis: { type: "category", boundaryGap: false, data: axis, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 9 } },
       yAxis: { type: "value", scale: true, axisLabel: { color: "#94a3b8", fontSize: 10 }, splitLine: { lineStyle: { color: "#1a2538" } } },
       series
     }, true);
@@ -1591,22 +1727,23 @@ function renderRadarSubIndicators(etfs) {
   const axis = buildFullDayAxis(src.times);
   renderSubGeneric({
     axis, rawTimes: src.times, prices: src.prices, highs: null, lows: null, vols: src.vols, vwaps: src.vwaps,
-    barW: (timeframe === "5m" || target.bar_mins >= 5) ? 5 : 2, isKline: false, startPct: 0
+    barW: (timeframe === "5m" || target.bar_mins >= 5) ? 5 : 2, isKline: false,
+    zStart: intradayZoom.start, zEnd: intradayZoom.end
   });
 }
 
-function renderSubGeneric({ axis, rawTimes, prices, highs, lows, vols, vwaps, barW, isKline, startPct }) {
+function renderSubGeneric({ axis, rawTimes, prices, highs, lows, vols, vwaps, barW, isKline, zStart, zEnd }) {
   if (!prices.length) return;
   const idxMap = rawTimes ? new Map(rawTimes.map((t, i) => [t, i])) : null;
   const align = arr => idxMap ? axis.map(t => (idxMap.has(t) ? arr[idxMap.get(t)] : null)) : arr;
   const baseAxis = {
     type: "category", boundaryGap: isKline, data: axis,
     axisLine: { lineStyle: { color: "#334155" } },
-    axisLabel: isKline ? { color: "#94a3b8", fontSize: 9 } : { color: "#94a3b8", fontSize: 9, interval: (_, v) => MAJOR_TICKS.has(v) }
+    axisLabel: { color: "#94a3b8", fontSize: 9 }
   };
   const baseTip = { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 10 } };
-  const baseGrid = { left: 46, right: 12, top: 8, bottom: 18 };
-  const dz = isKline ? [{ type: "inside", xAxisIndex: 0, start: startPct, end: 100 }] : undefined;
+  const baseGrid = { left: 46, right: 10, top: 8, bottom: 18 };
+  const dz = [{ type: "inside", xAxisIndex: 0, start: zStart, end: zEnd }];
 
   if (activeIndicators.has("vol")) {
     const ma15 = calcSMA(vols, 15);
@@ -1688,7 +1825,7 @@ function renderSubGeneric({ axis, rawTimes, prices, highs, lows, vols, vwaps, ba
     const ld = devs[devs.length - 1] ?? 0;
     document.getElementById("badge-vwapdev").innerHTML = ld >= 0.65 ? `<span class="sub-badge shrink-red">过热 ${fmtPct(ld)}</span>` : ld <= -0.65 ? `<span class="sub-badge shrink-green">超跌 ${fmtPct(ld)}</span>` : `<span class="sub-muted">${fmtPct(ld)}</span>`;
     subCharts.vwapdev.setOption({
-      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, xAxis: baseAxis,
+      backgroundColor: "transparent", animation: false, tooltip: baseTip, grid: baseGrid, dataZoom: dz, xAxis: baseAxis,
       yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 9, formatter: v => `${v}%` }, splitLine: { lineStyle: { color: "#1a2538" } } },
       series: [{ name: "VWAP%", type: "line", showSymbol: false, connectNulls: true, lineStyle: { width: 1.5, color: "#fb923c" }, areaStyle: { color: "rgba(251,146,60,0.12)" }, data: align(devs), markLine: { silent: true, symbol: "none", lineStyle: { type: "dashed", color: "#475569" }, label: { show: false }, data: [{ yAxis: 0.65 }, { yAxis: 0 }, { yAxis: -0.65 }] } }]
     }, true);
@@ -1773,7 +1910,7 @@ function showToast(s) {
 }
 
 // ============================================================
-// 6. 页面 2：国家队持仓水位（纯本机免 Key 直连 + 本地 SQLite 留存）
+// 6. 页面 2：国家队持仓水位（近1年逐日深度回填 + 深交所3源兜底 + 永久留存SQLite）
 // ============================================================
 let ntStore = dbLoadJson("nt_store_v1", { indices: {}, klines: {}, shares: {}, shareSource: {} });
 let ntRange = "2y", ntFocus = "ALL", ntLeft = "water", ntScale = "pct";
@@ -1791,10 +1928,88 @@ function getExpectedLastDate() {
   return fmtDateISO(d);
 }
 
-async function syncNationalTeamAuto() {
-  if (ntSyncing) return; ntSyncing = true;
+async function fetchSseSharesOneDay(dateIso, sseCodes) {
+  try {
+    const txt = await nativeHttpGet(
+      `https://query.sse.com.cn/commonQuery.do?isPagination=false&sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&STAT_DATE=${dateIso}`,
+      "https://www.sse.com.cn/", "UTF-8", 6500
+    );
+    const rows = extractJson(txt).result || [];
+    let cnt = 0;
+    for (const r of rows) {
+      const c = String(r.SEC_CODE || "").padStart(6, "0");
+      if (!sseCodes.has(c)) continue;
+      const val = normalizeSharesYi(fNum(r.TOT_VOL), "万份");
+      if (val > 0) {
+        ntStore.shares[c] = ntStore.shares[c] || {};
+        ntStore.shareSource[c] = ntStore.shareSource[c] || {};
+        ntStore.shares[c][dateIso] = val;
+        ntStore.shareSource[c][dateIso] = "sse_daily";
+        cnt++;
+      }
+    }
+    return cnt;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function fetchSzseLatestShareMulti(meta, fallbackDate) {
+  // 源 1：东财实时场内总份额接口（最稳，直接返回 f84/f85 最新总份额，单位：份）
+  try {
+    const txt = await nativeHttpGet(
+      `https://push2.eastmoney.com/api/qt/stock/get?secid=0.${meta.code}&fields=f57,f58,f84,f85`,
+      "https://quote.eastmoney.com/", "UTF-8", 5500
+    );
+    const d = JSON.parse(txt).data || {};
+    const raw = fNum(d.f84) || fNum(d.f85);
+    const val = normalizeSharesYi(raw, "份", "份");
+    if (val > 0) return { date: fallbackDate, val, src: "szse_snap" };
+  } catch (e) {}
+
+  // 源 2：深交所官方 ETF 列表接口（带 random 与宽松字段匹配）
+  try {
+    const txt = await nativeHttpGet(
+      `https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=1945&TABKEY=tab1&txtDMorJC=${meta.code}&random=${Math.random()}`,
+      "https://www.szse.cn/market/fund/list/etfList/index.html", "UTF-8", 6500
+    );
+    const blocks = extractJson(txt), blk = Array.isArray(blocks) ? blocks[0] : blocks;
+    const metaCols = (blk && blk.metadata && blk.metadata.cols) || {};
+    const dm = String((blk && blk.metadata && blk.metadata.subname) || "").match(/\d{4}-\d{2}-\d{2}/);
+    const snapDate = dm ? dm[0] : fallbackDate;
+    const codeKey = Object.keys(metaCols).find(k => String(metaCols[k]).includes("代码")) || "zqdm";
+    const shareKey = Object.keys(metaCols).find(k => String(metaCols[k]).includes("份额") || String(metaCols[k]).includes("规模")) || "dqgm";
+    for (const row of (blk && blk.data) || []) {
+      const vals = Object.values(row).map(v => String(v || "").replace(/<[^>]+>/g, "").trim());
+      const rc = String(row[codeKey] || "").replace(/<[^>]+>/g, "").trim().padStart(6, "0");
+      if (rc !== meta.code && !vals.includes(meta.code)) continue;
+      const val = normalizeSharesYi(fNum(row[shareKey]), shareKey ? String(metaCols[shareKey] || "份") : "份", "份");
+      if (val > 0) return { date: snapDate, val, src: "szse_snap" };
+    }
+  } catch (e) {}
+
+  // 源 3：东财基金基本概况页解析最新份额规模
+  try {
+    const txt = await nativeHttpGet(
+      `https://fundf10.eastmoney.com/jbgk_${meta.code}.html`,
+      `https://fundf10.eastmoney.com/jbgk_${meta.code}.html`, "UTF-8", 6000
+    );
+    const m = txt.match(/份额规模[\s\S]{0,120}?([0-9]+(?:\.[0-9]+)?)\s*亿份/);
+    if (m) {
+      const val = normalizeSharesYi(fNum(m[1]), "亿份", "亿份");
+      if (val > 0) return { date: fallbackDate, val, src: "szse_snap" };
+    }
+  } catch (e) {}
+
+  return null;
+}
+
+async function syncNationalTeamAuto(manual = false) {
+  if (ntSyncing) return;
+  ntSyncing = true;
   const pill = document.getElementById("nt-sync-pill");
   const setSt = (msg, cls = "pill warn") => { pill.textContent = msg; pill.className = cls; };
+
   try {
     const expDate = getExpectedLastDate(), nowBj = getBeijingNow();
     const endCompact = fmtDateISO(nowBj).replace(/-/g, "");
@@ -1803,7 +2018,7 @@ async function syncNationalTeamAuto() {
     setSt("同步三大指数...");
     for (const idx of NT_INDICES) {
       const cur = ntStore.indices[idx.symbol] || {}, dates = Object.keys(cur).sort();
-      if (dates.length >= 300 && dates[dates.length - 1] >= expDate) continue;
+      if (!manual && dates.length >= 300 && dates[dates.length - 1] >= expDate) continue;
       try {
         const txt = await nativeHttpGet(`https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData?symbol=${idx.symbol}&scale=240&ma=no&datalen=750`, "https://finance.sina.com.cn/", "UTF-8", 8000);
         const arr = extractJson(txt);
@@ -1815,7 +2030,7 @@ async function syncNationalTeamAuto() {
     setSt("同步ETF日线...");
     for (const meta of NT_ETF_POOL) {
       const cur = ntStore.klines[meta.code] || {}, dates = Object.keys(cur).sort();
-      if (dates.length >= 300 && dates[dates.length - 1] >= expDate) continue;
+      if (!manual && dates.length >= 300 && dates[dates.length - 1] >= expDate) continue;
       const reqStart = dates.length >= 300 ? dates[dates.length - 1].replace(/-/g, "") : startCompact;
       let ok = false;
       try {
@@ -1836,7 +2051,8 @@ async function syncNationalTeamAuto() {
     }
     saveNtStore();
 
-    setSt("同步官方份额锚点...");
+    // 季报锚点（一次性永久留存）
+    setSt("同步官方季报锚点...");
     for (const meta of NT_ETF_POOL) {
       const srcs = ntStore.shareSource[meta.code] || {};
       if (Object.values(srcs).filter(s => s === "em_q").length >= 6) continue;
@@ -1853,51 +2069,68 @@ async function syncNationalTeamAuto() {
         ntStore.shares[meta.code] = shMap; ntStore.shareSource[meta.code] = srcs;
       } catch (e) {}
     }
-    saveNtStore(); if (activeTab === "nt") renderNtCharts();
+    saveNtStore();
 
-    const refDates = Object.keys(ntStore.indices.sh000300 || {}).sort();
-    const sseCodes = new Set(NT_ETF_POOL.filter(x => x.market === "sh").map(x => x.code));
-    const recentDates = refDates.slice(-25).filter(d => !(d === fmtDateISO(nowBj) && nowBj.getHours() < 19));
-    const missingSse = recentDates.filter(d => { for (const c of sseCodes) if (!ntStore.shareSource[c] || ntStore.shareSource[c][d] !== "sse_daily") return true; return false; });
-    if (missingSse.length) {
-      setSt(`留存上交所份额(${missingSse.length}日)...`);
-      for (const d of missingSse) {
-        try {
-          const txt = await nativeHttpGet(`https://query.sse.com.cn/commonQuery.do?isPagination=false&sqlId=COMMON_SSE_ZQPZ_ETFZL_XXPL_ETFGM_SEARCH_L&STAT_DATE=${d}`, "https://www.sse.com.cn/", "UTF-8", 6000);
-          for (const r of (extractJson(txt).result || [])) {
-            const c = String(r.SEC_CODE || "").padStart(6, "0"); if (!sseCodes.has(c)) continue;
-            const val = normalizeSharesYi(fNum(r.TOT_VOL), "万份");
-            if (val > 0) { ntStore.shares[c] = ntStore.shares[c] || {}; ntStore.shareSource[c] = ntStore.shareSource[c] || {}; ntStore.shares[c][d] = val; ntStore.shareSource[c][d] = "sse_daily"; }
-          }
-        } catch (e) {}
-      }
-      saveNtStore();
-    }
-
+    // 深交所 2 只 ETF：3 源兜底每日自动留存，彻底消灭“快照0”
+    setSt("同步深交所份额...");
     for (const meta of NT_ETF_POOL.filter(x => x.market === "sz")) {
-      const shMap = ntStore.shares[meta.code] || {}, srcs = ntStore.shareSource[meta.code] || {};
-      if (srcs[expDate] === "szse_snap") continue;
-      try {
-        const txt = await nativeHttpGet(`https://www.szse.cn/api/report/ShowReport/data?SHOWTYPE=JSON&CATALOGID=1945&TABKEY=tab1&txtDMorJC=${meta.code}`, "https://www.szse.cn/market/fund/list/etfList/index.html", "UTF-8", 6000);
-        const blocks = extractJson(txt), blk = Array.isArray(blocks) ? blocks[0] : blocks;
-        const metaCols = (blk && blk.metadata && blk.metadata.cols) || {};
-        const dm = String((blk && blk.metadata && blk.metadata.subname) || "").match(/\d{4}-\d{2}-\d{2}/);
-        const snapDate = dm ? dm[0] : expDate;
-        const codeKey = Object.keys(metaCols).find(k => String(metaCols[k]).includes("代码"));
-        const shareKey = Object.keys(metaCols).find(k => String(metaCols[k]).includes("份额") || String(metaCols[k]).includes("规模"));
-        for (const row of (blk && blk.data) || []) {
-          if (String(row[codeKey] || "").replace(/<[^>]+>/g, "").trim().padStart(6, "0") !== meta.code) continue;
-          const val = normalizeSharesYi(fNum(row[shareKey]), shareKey ? String(metaCols[shareKey]) : "份", "份");
-          if (val > 0) { shMap[snapDate] = val; srcs[snapDate] = "szse_snap"; }
-        }
-        ntStore.shares[meta.code] = shMap; ntStore.shareSource[meta.code] = srcs;
-      } catch (e) {}
+      const srcs = ntStore.shareSource[meta.code] || {};
+      if (!manual && srcs[expDate] === "szse_snap") continue;
+      const got = await fetchSzseLatestShareMulti(meta, expDate);
+      if (got) {
+        ntStore.shares[meta.code] = ntStore.shares[meta.code] || {};
+        ntStore.shareSource[meta.code] = srcs;
+        ntStore.shares[meta.code][got.date] = got.val;
+        ntStore.shareSource[meta.code][got.date] = got.src;
+      }
     }
     saveNtStore();
-    setSt(`本地已留存 ${Object.keys(ntStore.indices.sh000300 || {}).length}日`, "pill live");
     if (activeTab === "nt") { renderNtCharts(); renderNtLive(); }
-  } catch (e) { setSt("同步稍后重试", "pill warn"); }
-  finally { ntSyncing = false; }
+
+    // 上交所 7 只 ETF：近 1 年（250 交易日）全量逐日回填 + 1~2 年前每周五采样（永久留存 SQLite，断点续传！）
+    const refDates = Object.keys(ntStore.indices.sh000300 || {}).sort();
+    const sseCodes = new Set(NT_ETF_POOL.filter(x => x.market === "sh").map(x => x.code));
+    const validRefDates = refDates.filter(d => !(d === fmtDateISO(nowBj) && nowBj.getHours() < 19));
+
+    const recent1y = validRefDates.slice(-250);
+    const older2y = validRefDates.slice(-500, Math.max(0, validRefDates.length - 250)).filter((d, idx) => {
+      const wd = new Date(`${d}T00:00:00Z`).getUTCDay();
+      return wd === 5 || idx % 5 === 0;
+    });
+    // 从最新往过去倒序补齐，让近几个月第一时间变丝滑
+    const targetDates = [...recent1y.slice().reverse(), ...older2y.slice().reverse()];
+    const missingSse = targetDates.filter(d => {
+      for (const c of sseCodes) {
+        if (!ntStore.shareSource[c] || ntStore.shareSource[c][d] !== "sse_daily") return true;
+      }
+      return false;
+    });
+
+    if (missingSse.length) {
+      let done = 0;
+      const batchSize = 3;
+      for (let i = 0; i < missingSse.length; i += batchSize) {
+        const batch = missingSse.slice(i, i + batchSize);
+        setSt(`深度留存日频 ${done}/${missingSse.length}...`);
+        await Promise.all(batch.map(d => fetchSseSharesOneDay(d, sseCodes)));
+        done += batch.length;
+        if (done % 12 === 0 || done >= missingSse.length) {
+          saveNtStore();
+          if (activeTab === "nt") { renderNtCharts(); renderNtLive(); }
+        }
+        await sleepMs(120);
+      }
+    }
+
+    const sseSampleCode = "510300";
+    const dailySaved = Object.values(ntStore.shareSource[sseSampleCode] || {}).filter(s => s === "sse_daily").length;
+    setSt(`已留存 ${dailySaved}日日频`, "pill live");
+    if (activeTab === "nt") { renderNtCharts(); renderNtLive(); }
+  } catch (e) {
+    setSt("同步稍后重试", "pill warn");
+  } finally {
+    ntSyncing = false;
+  }
 }
 
 async function pollNtIntraday() {
@@ -1941,7 +2174,7 @@ function renderNtLive() {
     const srcs = ntStore.shareSource[meta.code] || {};
     const dCnt = Object.values(srcs).filter(s => s === "sse_daily" || s === "szse_snap").length;
     const qCnt = Object.values(srcs).filter(s => s === "em_q").length;
-    const dqLabel = dCnt >= 15 ? `日频${dCnt}日+季报` : (qCnt ? `季报${qCnt}期+快照${dCnt}` : "同步中");
+    const dqLabel = meta.market === "sh" ? `日频${dCnt}日+季报` : `已留存${dCnt}日+季报${qCnt}`;
     return `
       <div class="nt-row ${ntFocus === meta.code ? 'selected' : ''} ${isSurge ? 'surge' : ''}" onclick="selectNtFocus('${meta.code}')">
         <div class="nt-r-top"><span>${meta.name} <span class="sub-muted">${meta.code}</span></span><span class="${clsNum(q.pct_chg)}">${q.price ? q.price.toFixed(3) : "--"} (${fmtPct(q.pct_chg)})</span></div>
@@ -1958,7 +2191,71 @@ function renderNtLive() {
   document.getElementById("nt-alert-text").innerHTML =
     `<b>[${trading ? "盘中实时" : "非交易时段"} · ${(p * 100).toFixed(0)}%]</b> ` +
     (lvl === "HIGH_SURGE" ? `检测到 ${surgeCnt}/9 只核心宽基大幅放量(${aggR.toFixed(2)}x)` : lvl === "WATCH" ? `${surgeCnt}/9 只宽基放量异动(${aggR.toFixed(2)}x)` : `9只核心宽基整体量能平稳（折算 ${aggR.toFixed(2)}x）`);
-  document.getElementById("nt-alert-meta").textContent = `更新时间 ${fmtHHMMSS(getBeijingNow())} · 手机本地留存`;
+  document.getElementById("nt-alert-meta").textContent = `更新时间 ${fmtHHMMSS(getBeijingNow())} · 手机本地 SQLite 永久留存`;
+}
+
+// 为单只 ETF 构建平滑连续份额序列（真实日频直接取值；仅在早期季报锚点间做温和线性插值消除90度断崖，但绝不凭空伪造日净申赎柱）
+function buildSmoothShareSeries(c, allDates) {
+  const rawSh = ntStore.shares[c] || {}, srcs = ntStore.shareSource[c] || {}, kMap = ntStore.klines[c] || {};
+  const knownDates = Object.keys(rawSh).sort();
+  if (!knownDates.length) return { sArr: allDates.map(() => null), fArr: allDates.map(() => 0) };
+
+  // 先定位所有日期上的真实观测值
+  let lastVal = null, lastDate = null, lastSrc = null, lastPx = 0;
+  for (const sd of knownDates) {
+    if (sd < allDates[0]) { lastVal = rawSh[sd]; lastDate = sd; lastSrc = srcs[sd]; }
+  }
+
+  const exactArr = [];
+  const fArr = [];
+  for (const d of allDates) {
+    if (kMap[d] && kMap[d][0] > 0) lastPx = kMap[d][0];
+    let flow = 0;
+    if (rawSh[d] !== undefined) {
+      const curSrc = srcs[d];
+      if (lastVal !== null && lastDate) {
+        const gapDays = (new Date(d) - new Date(lastDate)) / 86400000;
+        if (gapDays <= 16 && curSrc !== "em_q" && lastSrc !== "em_q") {
+          flow = (rawSh[d] - lastVal) * lastPx;
+        }
+      }
+      lastVal = rawSh[d]; lastDate = d; lastSrc = curSrc;
+      exactArr.push(rawSh[d]);
+    } else {
+      exactArr.push(null);
+    }
+    fArr.push(Number(flow.toFixed(2)));
+  }
+
+  // 对缺失日做两点间线性平滑过渡（消除跨季水平直线+90度垂直断崖），首尾做前向/后向安全边界
+  const sArr = new Array(allDates.length).fill(null);
+  let prevIdx = -1, prevV = null;
+  // 若区间起点前有历史锚点，作为起点左边界
+  for (const sd of knownDates) if (sd < allDates[0]) prevV = rawSh[sd];
+
+  for (let i = 0; i < allDates.length; i++) {
+    if (exactArr[i] !== null) {
+      const curV = exactArr[i];
+      if (prevIdx >= 0 && i > prevIdx + 1) {
+        const span = i - prevIdx;
+        for (let k = prevIdx + 1; k < i; k++) {
+          sArr[k] = Number((prevV + ((curV - prevV) * (k - prevIdx)) / span).toFixed(4));
+        }
+      } else if (prevIdx === -1 && prevV !== null && i > 0) {
+        for (let k = 0; k < i; k++) sArr[k] = Number((prevV + ((curV - prevV) * k) / i).toFixed(4));
+      }
+      sArr[i] = curV;
+      prevIdx = i;
+      prevV = curV;
+    }
+  }
+  if (prevIdx >= 0 && prevIdx < allDates.length - 1) {
+    for (let k = prevIdx + 1; k < allDates.length; k++) sArr[k] = prevV;
+  } else if (prevIdx === -1 && prevV !== null) {
+    for (let k = 0; k < allDates.length; k++) sArr[k] = prevV;
+  }
+
+  return { sArr, fArr };
 }
 
 function renderNtCharts() {
@@ -1971,23 +2268,9 @@ function renderNtCharts() {
 
   const perCodeShares = {}, perCodeFlow = {};
   for (const c of codes) {
-    const rawSh = ntStore.shares[c] || {}, srcs = ntStore.shareSource[c] || {}, kMap = ntStore.klines[c] || {};
-    let lastVal = null, lastDate = null, lastSrc = null, lastPx = 0;
-    for (const sd of Object.keys(rawSh).sort()) if (sd < allDates[0]) { lastVal = rawSh[sd]; lastDate = sd; lastSrc = srcs[sd]; }
-    const sArr = [], fArr = [];
-    for (const d of allDates) {
-      if (kMap[d] && kMap[d][0] > 0) lastPx = kMap[d][0];
-      let flow = 0;
-      if (rawSh[d] !== undefined) {
-        const curSrc = srcs[d];
-        if (lastVal !== null && lastDate && ((new Date(d) - new Date(lastDate)) / 86400000) <= 16 && curSrc !== "em_q" && lastSrc !== "em_q") {
-          flow = (rawSh[d] - lastVal) * lastPx;
-        }
-        lastVal = rawSh[d]; lastDate = d; lastSrc = curSrc;
-      }
-      sArr.push(lastVal); fArr.push(Number(flow.toFixed(2)));
-    }
-    perCodeShares[c] = sArr; perCodeFlow[c] = fArr;
+    const { sArr, fArr } = buildSmoothShareSeries(c, allDates);
+    perCodeShares[c] = sArr;
+    perCodeFlow[c] = fArr;
   }
 
   const totalShares = allDates.map((_, i) => { let s = 0, v = 0; for (const c of codes) if (perCodeShares[c][i] !== null) { s += perCodeShares[c][i]; v++; } return v > 0 ? Number(s.toFixed(2)) : null; });
@@ -2002,10 +2285,13 @@ function renderNtCharts() {
   document.getElementById("nt-kpi-shares").textContent = lastSh !== null ? `${lastSh.toFixed(0)} 亿份` : "--";
   document.getElementById("nt-kpi-flow").innerHTML = `净申赎 <b class="${clsNum(lastFl)}">${lastFl >= 0 ? "+" : ""}${lastFl.toFixed(1)}亿</b>`;
 
+  const dailySaved = Object.values(ntStore.shareSource[ntFocus === "ALL" ? "510300" : ntFocus] || {}).filter(s => s === "sse_daily" || s === "szse_snap").length;
+  document.getElementById("nt-caption").textContent = `本地SQLite已永久留存 ${dailySaved} 日真实日频（可双指放大看细节 · 稀疏季报段已平滑过渡）`;
+
   const isWater = ntLeft === "water", leftData = isWater ? waterLevel : totalShares;
   const series = [{
-    name: isWater ? "推算水位(%)" : "总份额(亿份)", type: "line", yAxisIndex: 0, smooth: 0.2, showSymbol: false, connectNulls: false,
-    lineStyle: { width: 2.3, color: "#f87171" }, areaStyle: { color: "rgba(248,113,113,0.16)" }, data: leftData,
+    name: isWater ? "推算水位(%)" : "总份额(亿份)", type: "line", yAxisIndex: 0, smooth: 0.2, showSymbol: false, connectNulls: true,
+    lineStyle: { width: 2.2, color: "#f87171" }, areaStyle: { color: "rgba(248,113,113,0.14)" }, data: leftData,
     markLine: isWater ? { silent: true, symbol: "none", lineStyle: { type: "dashed", width: 1 }, data: [{ yAxis: 70, lineStyle: { color: "#ef4444" }, label: { position: "insideEndTop", formatter: "70%", color: "#fca5a5", fontSize: 10 } }, { yAxis: 25, lineStyle: { color: "#10b981" }, label: { position: "insideEndTop", formatter: "25%", color: "#6ee7b7", fontSize: 10 } }] } : undefined
   }];
   const chkIds = { sh000300: "nt-chk-hs300", sz399006: "nt-chk-cyb", sh000688: "nt-chk-kc50" };
@@ -2014,13 +2300,14 @@ function renderNtCharts() {
     const rawMap = ntStore.indices[idx.symbol] || {}; let lv = null;
     const rawArr = allDates.map(d => { if (rawMap[d] > 0) lv = rawMap[d]; return lv; });
     const base = rawArr.find(v => v !== null && v > 0) || 1;
-    series.push({ name: idx.name, type: "line", yAxisIndex: 1, smooth: 0.15, showSymbol: false, connectNulls: true, lineStyle: { width: 1.6, color: idx.color }, itemStyle: { color: idx.color }, data: ntScale === "pct" ? rawArr.map(v => v !== null ? Number((((v - base) / base) * 100).toFixed(2)) : null) : rawArr });
+    series.push({ name: idx.name, type: "line", yAxisIndex: 1, smooth: 0.15, showSymbol: false, connectNulls: true, lineStyle: { width: 1.5, color: idx.color }, itemStyle: { color: idx.color }, data: ntScale === "pct" ? rawArr.map(v => v !== null ? Number((((v - base) / base) * 100).toFixed(2)) : null) : rawArr });
   }
   ntMainChart.setOption({
     backgroundColor: "transparent", animation: false,
     tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
     legend: { top: 0, textStyle: { color: "#cbd5e1", fontSize: 10 }, itemWidth: 10 },
-    grid: { left: 44, right: 44, top: 30, bottom: 20 },
+    grid: { left: 42, right: 42, top: 30, bottom: 22 },
+    dataZoom: [{ type: "inside", xAxisIndex: 0 }],
     xAxis: { type: "category", data: allDates, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 9 } },
     yAxis: [
       { type: "value", min: isWater ? 0 : "dataMin", max: isWater ? 100 : undefined, scale: !isWater, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b" } } },
@@ -2031,7 +2318,11 @@ function renderNtCharts() {
   ntFlowChart.setOption({
     backgroundColor: "transparent", animation: false,
     tooltip: { trigger: "axis", backgroundColor: "rgba(15,23,42,0.96)", borderColor: "#334155", textStyle: { color: "#e2e8f0", fontSize: 11 } },
-    grid: { left: 44, right: 44, top: 10, bottom: 22 },
+    grid: { left: 42, right: 42, top: 10, bottom: 34 },
+    dataZoom: [
+      { type: "inside", xAxisIndex: 0 },
+      { type: "slider", height: 14, bottom: 2, borderColor: "#25344d", textStyle: { color: "#94a3b8", fontSize: 9 } }
+    ],
     xAxis: { type: "category", data: allDates, axisLine: { lineStyle: { color: "#334155" } }, axisLabel: { color: "#94a3b8", fontSize: 9 } },
     yAxis: { type: "value", splitNumber: 2, axisLabel: { color: "#94a3b8", fontSize: 9 }, splitLine: { lineStyle: { color: "#1e293b" } } },
     series: [{ name: "日净申赎(亿)", type: "bar", data: netFlow.map(v => ({ value: v, itemStyle: { color: v >= 0 ? "#ef4444" : "#10b981" } })) }]
@@ -2050,6 +2341,7 @@ function syncTimeframeUI() {
   document.getElementById("btn-mode-multi").classList.toggle("active", !isK && chartMode === "multi");
   document.getElementById("btn-mode-single").classList.toggle("active", !isK && chartMode === "single");
   document.getElementById("ind-pill-vwapdev").style.display = isK ? "none" : "inline-flex";
+  document.getElementById("intraday-zoom-row").style.display = isK ? "none" : "flex";
   renderMaBar();
   syncIndUI();
 }
@@ -2079,7 +2371,7 @@ function switchTab(tab) {
   } else {
     clearTimeout(radarTimer);
     setTimeout(() => { ntMainChart.resize(); ntFlowChart.resize(); renderNtCharts(); }, 50);
-    pollNtIntraday(); syncNationalTeamAuto();
+    pollNtIntraday(); syncNationalTeamAuto(false);
   }
 }
 
@@ -2173,15 +2465,28 @@ window.__startApp = function() {
   IND_KEYS.forEach(k => { subCharts[k] = echarts.init(document.getElementById(`chart-${k}`)); });
   echarts.connect([radarMainChart, ...Object.values(subCharts)]);
 
+  // 记住用户的双指捏合 / 滑块缩放位置，2秒刷新绝不弹回
+  radarMainChart.on("datazoom", ev => {
+    if (isKlineTf()) return;
+    const batch = (ev.batch && ev.batch[0]) || ev;
+    if (typeof batch.start === "number" && typeof batch.end === "number") {
+      intradayZoom = { start: batch.start, end: batch.end };
+      zoomPreset = (batch.start <= 0.5 && batch.end >= 99.5) ? "all" : "custom";
+      syncZoomPresetUI();
+    }
+  });
+
   ntMainChart = echarts.init(document.getElementById("nt-main-chart"));
   ntFlowChart = echarts.init(document.getElementById("nt-flow-chart"));
   echarts.connect([ntMainChart, ntFlowChart]);
 
   syncSoundUI();
   syncBgKeepUI();
+  syncMarkerUI();
+  syncZoomPresetUI();
   syncTimeframeUI();
   pollRadarOnce();
-  setTimeout(() => syncNationalTeamAuto(), 2500);
+  setTimeout(() => syncNationalTeamAuto(false), 2000);
 
   window.addEventListener("resize", () => {
     radarMainChart.resize(); Object.values(subCharts).forEach(c => c.resize());
