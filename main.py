@@ -1,8 +1,11 @@
 import logging
+import os
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime
+from pathlib import Path
+from typing import Callable
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -37,6 +40,32 @@ _sync_state = {
     "last_completed_at": "",
     "last_result": None,
 }
+
+# 桌面端窗口生命周期管理（由 desktop_app.py 挂载回调，普通命令行启动不受影响）
+_desktop_mutex = threading.Lock()
+_desktop_state: dict = {
+    "enabled": False,
+    "active_wids": set(),
+    "ever_connected": False,
+    "last_closed_ts": 0.0,
+    "on_shutdown": None,
+}
+
+
+def enable_desktop_lifecycle(on_shutdown: Callable[[], None]) -> None:
+    with _desktop_mutex:
+        _desktop_state["enabled"] = True
+        _desktop_state["on_shutdown"] = on_shutdown
+
+
+def get_desktop_lifecycle_snapshot() -> dict:
+    with _desktop_mutex:
+        return {
+            "enabled": _desktop_state["enabled"],
+            "active_count": len(_desktop_state["active_wids"]),
+            "ever_connected": _desktop_state["ever_connected"],
+            "last_closed_ts": _desktop_state["last_closed_ts"],
+        }
 
 
 def _execute_auto_sync(reason: str = "auto", days: int = 730) -> None:
@@ -86,10 +115,8 @@ def _scheduled_sync_job():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    # 服务启动即自动检查、补齐缺失数据并留存本地（零用户手动操作）
     trigger_auto_sync_async(reason="startup", days=730, min_cooldown_sec=0.0)
 
-    # 工作日全自动定时留存：早盘前查漏 + 收盘后留存日线/快照 + 晚间留存上交所份额 + 晚间兜底
     scheduler.add_job(_scheduled_sync_job, CronTrigger(day_of_week="mon-fri", hour=8, minute=45))
     scheduler.add_job(_scheduled_sync_job, CronTrigger(day_of_week="mon-fri", hour=15, minute=15))
     scheduler.add_job(_scheduled_sync_job, CronTrigger(day_of_week="mon-fri", hour=19, minute=35))
@@ -97,7 +124,7 @@ async def lifespan(app: FastAPI):
     scheduler.start()
     logger.info("FastAPI 本地监控服务启动，全自动后台数据同步与定时留存已开启。")
     yield
-    scheduler.shutdown()
+    scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="A股国家队ETF持仓水位与盘中异动雷达", lifespan=lifespan)
@@ -109,8 +136,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-static_dir = BASE_DIR / "static"
-static_dir.mkdir(exist_ok=True)
+
+def _resolve_static_dir() -> Path:
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(meipass) / "static"
+        if bundled.exists():
+            return bundled
+    local = BASE_DIR / "static"
+    local.mkdir(exist_ok=True)
+    return local
+
+
+static_dir = _resolve_static_dir()
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
 
@@ -128,6 +166,42 @@ def serve_radar():
     if radar_file.exists():
         return FileResponse(radar_file)
     return {"message": "未找到 static/radar.html"}
+
+
+@app.get("/api/health")
+def api_health():
+    return {"status": "ok", "app": "make-t", "pid": os.getpid()}
+
+
+@app.post("/api/app/window-opened")
+def api_window_opened(wid: str = Query(..., min_length=1, max_length=64)):
+    with _desktop_mutex:
+        _desktop_state["active_wids"].add(wid)
+        _desktop_state["ever_connected"] = True
+        _desktop_state["last_closed_ts"] = 0.0
+        cnt = len(_desktop_state["active_wids"])
+    return {"status": "ok", "active_windows": cnt}
+
+
+@app.post("/api/app/window-closed")
+def api_window_closed(wid: str = Query(..., min_length=1, max_length=64)):
+    with _desktop_mutex:
+        _desktop_state["active_wids"].discard(wid)
+        if not _desktop_state["active_wids"]:
+            _desktop_state["last_closed_ts"] = time.time()
+        cnt = len(_desktop_state["active_wids"])
+    return {"status": "ok", "active_windows": cnt}
+
+
+@app.post("/api/app/shutdown")
+def api_app_shutdown():
+    cb = None
+    with _desktop_mutex:
+        cb = _desktop_state.get("on_shutdown")
+    if cb:
+        threading.Timer(0.2, cb).start()
+        return {"status": "shutting_down"}
+    return {"status": "ignored"}
 
 
 @app.get("/api/radar/snapshot")
@@ -201,7 +275,6 @@ def api_sync_status():
     }
 
 
-# 保留后端 API 供脚本或高级调试调用，前端无需展示手动运维按钮
 @app.post("/api/sync/auto")
 @app.post("/api/sync/repair-etfs")
 @app.post("/api/sync/daily")

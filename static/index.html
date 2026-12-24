@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>A股国家队 ETF 持仓水位监控</title>
+  <title>ETF 监控终端 · 国家队持仓水位</title>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
   <style>
     :root {
@@ -26,7 +26,7 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       font-size: 13px;
       line-height: 1.5;
-      padding: 16px 20px 36px;
+      padding: 14px 20px 36px;
     }
     .container { max-width: 1480px; margin: 0 auto; }
     .topbar {
@@ -48,17 +48,26 @@
     }
     @keyframes pulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
 
+    .app-tabs {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 3px;
+    }
+    .app-tab {
+      padding: 6px 14px; border-radius: 7px; font-size: 12px; font-weight: 700;
+      color: var(--muted); text-decoration: none; display: inline-flex; align-items: center; gap: 5px;
+      transition: all 0.15s ease;
+    }
+    .app-tab:hover { color: #fff; background: rgba(148,163,184,0.1); }
+    .app-tab.active { background: rgba(56,189,248,0.2); color: var(--blue); }
+    .app-tab.radar-tab:hover { color: #fca5a5; background: rgba(239,68,68,0.12); }
+
     .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    button, a.nav-link {
+    button {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       padding: 7px 13px; border-radius: 7px; cursor: pointer; font-size: 12px; font-weight: 600;
-      transition: all 0.15s ease; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 6px;
     }
-    button:hover, a.nav-link:hover { border-color: var(--blue); color: #fff; }
-    a.nav-link.radar-cta {
-      background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.55); color: #fca5a5;
-    }
-    a.nav-link.radar-cta:hover { background: rgba(239,68,68,0.28); color: #fff; }
+    button:hover { border-color: var(--blue); color: #fff; }
     button.active { background: rgba(56,189,248,0.2); border-color: var(--blue); color: var(--blue); }
 
     .alert-banner {
@@ -166,7 +175,10 @@
       <div class="sub">9大高控盘宽基 ETF 份额穿透 · 盘中折算放量雷达 · 沪深300 / 创业板指 / 科创50 多指数联动 · 本地自动增量留存</div>
     </div>
     <div class="actions">
-      <a class="nav-link radar-cta" href="/radar">⚡ 盘中异动雷达 →</a>
+      <nav class="app-tabs">
+        <a class="app-tab active" href="/">📊 国家队持仓水位</a>
+        <a class="app-tab radar-tab" href="/radar">⚡ 盘中异动雷达</a>
+      </nav>
     </div>
   </div>
 
@@ -276,6 +288,27 @@
 
 <script>
   const API_BASE = window.location.origin;
+
+  // 桌面端窗口生命周期绑定（窗口关闭后自动干净回收本地服务）
+  (function initDesktopLifecycle() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("desktop") === "1") {
+      sessionStorage.setItem("make_t_desktop", "1");
+    }
+    if (sessionStorage.getItem("make_t_desktop") === "1") {
+      const wid = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      fetch(`${API_BASE}/api/app/window-opened?wid=${encodeURIComponent(wid)}`, { method: "POST" }).catch(() => {});
+      let closedSent = false;
+      const notifyClose = () => {
+        if (closedSent) return;
+        closedSent = true;
+        navigator.sendBeacon(`${API_BASE}/api/app/window-closed?wid=${encodeURIComponent(wid)}`);
+      };
+      window.addEventListener("pagehide", notifyClose);
+      window.addEventListener("beforeunload", notifyClose);
+    }
+  })();
+
   const mainChart = echarts.init(document.getElementById("main-chart"));
   const flowChart = echarts.init(document.getElementById("flow-chart"));
   echarts.connect([mainChart, flowChart]);
@@ -396,9 +429,7 @@
     const overlay = document.getElementById("empty-overlay");
     try {
       const res = await fetch(`${API_BASE}/api/history?range_key=${rangeKey}&code=${focusCode}`, { cache: "no-store" });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       historyCache = data;
       updateStatusBadge(data);
@@ -736,7 +767,6 @@
   document.addEventListener("DOMContentLoaded", () => {
     loadHistoryFromBackend("2y", "ALL");
     pollIntradayMonitor();
-    // 页面刚打开时顺带检查后台是否仍在执行启动自检同步
     fetch(`${API_BASE}/api/sync/status`, { cache: "no-store" })
       .then(r => r.json())
       .then(st => { if (st && st.running) startSyncWatcher(); })
